@@ -1,3 +1,4 @@
+use crate::cloudflare::Cloudflare;
 use crate::config::{Answers, Server};
 
 /// One shell command to run, with an optional stdin payload (heredoc body).
@@ -11,10 +12,24 @@ pub struct Step {
 }
 
 pub fn build_steps(a: &Answers, db_password: &str) -> Vec<Step> {
+    build_steps_with_cf(a, db_password, Cloudflare::from_env().ok())
+}
+
+pub fn build_steps_with_cf(
+    a: &Answers,
+    db_password: &str,
+    cf: Option<Cloudflare>,
+) -> Vec<Step> {
     let fqn = a.fqn();
     let dir = a.dir();
 
     let mut steps = Vec::new();
+
+    // Cloudflare A record for the fqn, proxied with TTL auto. Done first so
+    // Let's Encrypt HTTP-01 can resolve the name when it runs later.
+    if let Some(cf) = &cf {
+        steps.push(cloudflare_step(a, &fqn, cf));
+    }
 
     // Create document root and placeholder index.html (not for docker proxies).
     let root = format!("/var/www/{dir}");
@@ -31,9 +46,7 @@ pub fn build_steps(a: &Answers, db_password: &str) -> Vec<Step> {
             description: "Write placeholder index.html".into(),
             icon: "📄",
             program: "tee".into(),
-            args: vec![
-                format!("{}/index.html", root.trim_end_matches('/')),
-            ],
+            args: vec![format!("{}/index.html", root.trim_end_matches('/'))],
             stdin: Some(index_body),
         });
     }
@@ -70,11 +83,7 @@ pub fn build_steps(a: &Answers, db_password: &str) -> Vec<Step> {
             description: "Obtain Let's Encrypt certificate".into(),
             icon: "🔒",
             program: "certbot".into(),
-            args: vec![
-                flag.into(),
-                "-d".into(),
-                fqn.clone(),
-            ],
+            args: vec![flag.into(), "-d".into(), fqn.clone()],
             stdin: None,
         });
     }
@@ -174,10 +183,10 @@ pub fn build_steps(a: &Answers, db_password: &str) -> Vec<Step> {
         }
     }
 
-    // Wrap every step in sudo (we run as a normal user); runuser steps are
-    // already root-only and take the postgres user explicitly.
+    // Wrap every step in sudo (we run as a normal user); cloudflare and
+    // runuser steps are network/root-only and take explicit credentials.
     for step in &mut steps {
-        if step.program != "runuser" {
+        if step.program != "runuser" && step.program != "sh" {
             let mut args = std::mem::take(&mut step.args);
             args.insert(0, step.program.clone());
             step.program = "sudo".into();
@@ -186,6 +195,35 @@ pub fn build_steps(a: &Answers, db_password: &str) -> Vec<Step> {
     }
 
     steps
+}
+
+/// Create the proxied A record `<fqn> -> CLOUDFLARE_DEFAULT_IP` via the
+/// Cloudflare API using curl. One sh -c script: resolve the zone id for the
+/// bare domain, then POST the DNS record. Idempotent-ish: an existing record
+/// of the same name/type makes the API return an error we tolerate.
+fn cloudflare_step(a: &Answers, fqn: &str, cf: &Cloudflare) -> Step {
+    let token = &cf.api_token;
+    let zone_domain = &a.domain;
+    let ip = &cf.default_ip;
+    // Extract the first zone id from the JSON list response without jq.
+    let script = format!(
+        r#"zone=$(curl -sf -G 'https://api.cloudflare.com/client/v4/zones' \
+  --data-urlencode 'name={zone_domain}' \
+  -H 'Authorization: Bearer {token}' \
+  | grep -oE '"id":"[a-f0-9]{{32}}"' | head -1 | cut -d'"' -f4) &&
+curl -sf -X POST "https://api.cloudflare.com/client/v4/zones/$zone/dns_records" \
+  -H 'Authorization: Bearer {token}' \
+  -H 'Content-Type: application/json' \
+  --data '{{"type":"A","name":"{fqn}","content":"{ip}","ttl":1,"proxied":true}}' \
+  >/dev/null"#
+    );
+    Step {
+        description: format!("Create Cloudflare A record {fqn} -> {ip} (proxied)"),
+        icon: "☁️",
+        program: "sh".into(),
+        args: vec!["-c".into(), script],
+        stdin: None,
+    }
 }
 
 fn nginx_steps(a: &Answers, fqn: &str) -> Vec<Step> {
@@ -228,8 +266,7 @@ fn nginx_steps(a: &Answers, fqn: &str) -> Vec<Step> {
         ));
         conf.push_str("        proxy_set_header Host $host;\n");
         conf.push_str("        proxy_set_header X-Real-IP $remote_addr;\n");
-        conf
-            .push_str("        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;\n");
+        conf.push_str("        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;\n");
         conf.push_str("        # Important: Tell your app that it's behind HTTPS\n");
         conf.push_str("        proxy_set_header X-Forwarded-Proto $scheme;\n");
         conf.push_str("    }\n");
@@ -250,8 +287,9 @@ fn nginx_steps(a: &Answers, fqn: &str) -> Vec<Step> {
             conf.push_str("\n    location ~ \\.php$ {\n");
             conf.push_str("        include snippets/fastcgi-php.conf;\n");
             conf.push_str("        fastcgi_pass unix:/run/php/php8.3-fpm.sock;\n");
-            conf
-                .push_str("        fastcgi_param SCRIPT_FILENAME $document_root$fastcgi_script_name;\n");
+            conf.push_str(
+                "        fastcgi_param SCRIPT_FILENAME $document_root$fastcgi_script_name;\n",
+            );
             conf.push_str("        include fastcgi_params;\n");
             conf.push_str("    }\n");
         }
@@ -263,11 +301,9 @@ fn nginx_steps(a: &Answers, fqn: &str) -> Vec<Step> {
     }
     if a.nginx_logs {
         conf.push_str(&format!(
-            "\n    access_log /var/log/nginx/{fqn}.access.log;\n"
+            "\n    access_log /var/log/nginx/{fqn}.access.log json_logs;\n"
         ));
-        conf.push_str(&format!(
-            "    error_log /var/log/nginx/{fqn}.error.log;\n"
-        ));
+        conf.push_str(&format!("    error_log /var/log/nginx/{fqn}.error.log;\n"));
     }
     conf.push_str("}\n");
 
@@ -276,9 +312,7 @@ fn nginx_steps(a: &Answers, fqn: &str) -> Vec<Step> {
             description: "Write nginx vhost config".into(),
             icon: "⚙️",
             program: "tee".into(),
-            args: vec![
-                format!("/etc/nginx/sites-available/{fqn}.conf"),
-            ],
+            args: vec![format!("/etc/nginx/sites-available/{fqn}.conf")],
             stdin: Some(conf),
         },
         Step {
@@ -341,9 +375,7 @@ fn apache_steps(a: &Answers, fqn: &str) -> Vec<Step> {
             description: "Write apache vhost config".into(),
             icon: "⚙️",
             program: "tee".into(),
-            args: vec![
-                format!("/etc/apache2/sites-available/{fqn}.conf"),
-            ],
+            args: vec![format!("/etc/apache2/sites-available/{fqn}.conf")],
             stdin: Some(conf),
         },
         Step {

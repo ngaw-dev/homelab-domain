@@ -75,16 +75,34 @@ fn db_identifiers_replace_dots_and_dashes() {
 
 #[test]
 fn validate_domain_accepts_valid() {
-    assert!(ngaw_domain::config::validate_domain("example.com") == inquire::validator::Validation::Valid);
-    assert!(ngaw_domain::config::validate_domain("sub.example.co.nz") == inquire::validator::Validation::Valid);
+    assert!(
+        ngaw_domain::config::validate_domain("example.com")
+            == inquire::validator::Validation::Valid
+    );
+    assert!(
+        ngaw_domain::config::validate_domain("sub.example.co.nz")
+            == inquire::validator::Validation::Valid
+    );
 }
 
 #[test]
 fn validate_domain_rejects_invalid() {
-    assert_ne!(ngaw_domain::config::validate_domain("example"), inquire::validator::Validation::Valid);
-    assert_ne!(ngaw_domain::config::validate_domain("exa mple.com"), inquire::validator::Validation::Valid);
-    assert_ne!(ngaw_domain::config::validate_domain("-bad.com"), inquire::validator::Validation::Valid);
-    assert_ne!(ngaw_domain::config::validate_domain(""), inquire::validator::Validation::Valid);
+    assert_ne!(
+        ngaw_domain::config::validate_domain("example"),
+        inquire::validator::Validation::Valid
+    );
+    assert_ne!(
+        ngaw_domain::config::validate_domain("exa mple.com"),
+        inquire::validator::Validation::Valid
+    );
+    assert_ne!(
+        ngaw_domain::config::validate_domain("-bad.com"),
+        inquire::validator::Validation::Valid
+    );
+    assert_ne!(
+        ngaw_domain::config::validate_domain(""),
+        inquire::validator::Validation::Valid
+    );
 }
 
 #[test]
@@ -92,7 +110,12 @@ fn nginx_conf_contains_expected_blocks() {
     let steps = ngaw_domain::generate::build_steps(&answers(), "pw");
     let conf_step = steps
         .iter()
-        .find(|s| s.args.first().map(String::as_str) == Some("tee") && s.args.iter().any(|a| a.contains("/etc/nginx/sites-available/")))
+        .find(|s| {
+            s.args.first().map(String::as_str) == Some("tee")
+                && s.args
+                    .iter()
+                    .any(|a| a.contains("/etc/nginx/sites-available/"))
+        })
         .expect("vhost step");
     let conf = conf_step.stdin.as_deref().unwrap();
     assert!(conf.contains("listen 443 ssl;"));
@@ -100,7 +123,7 @@ fn nginx_conf_contains_expected_blocks() {
     assert!(conf.contains("return 301 https://$host$request_uri;"));
     assert!(conf.contains("fastcgi_pass unix:/run/php/php8.3-fpm.sock;"));
     assert!(conf.contains("deny all;"));
-    assert!(conf.contains("access_log /var/log/nginx/example.com.access.log;"));
+    assert!(conf.contains("access_log /var/log/nginx/example.com.access.log json_logs;"));
 }
 
 #[test]
@@ -109,7 +132,11 @@ fn nginx_docker_conf_proxies_to_host_port() {
     let steps = ngaw_domain::generate::build_steps(&a, "pw");
     let conf = steps
         .iter()
-        .find(|s| s.args.iter().any(|a| a.contains("/etc/nginx/sites-available/")))
+        .find(|s| {
+            s.args
+                .iter()
+                .any(|a| a.contains("/etc/nginx/sites-available/"))
+        })
         .expect("vhost step")
         .stdin
         .as_deref()
@@ -122,7 +149,7 @@ fn nginx_docker_conf_proxies_to_host_port() {
     assert!(conf.contains("proxy_set_header X-Real-IP $remote_addr;"));
     assert!(conf.contains("proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;"));
     assert!(conf.contains("proxy_set_header X-Forwarded-Proto $scheme;"));
-    assert!(conf.contains("access_log /var/log/nginx/glitchtip.example.com.access.log;"));
+    assert!(conf.contains("access_log /var/log/nginx/glitchtip.example.com.access.log json_logs;"));
     assert!(!conf.contains("root /var/www"));
     assert!(!conf.contains("try_files"));
     assert!(!conf.contains("fastcgi"));
@@ -134,7 +161,11 @@ fn docker_mode_skips_docroot_and_db_steps() {
     let steps = ngaw_domain::generate::build_steps(&docker_answers(), "pw");
     assert!(!steps.iter().any(|s| s.program == "mkdir"));
     assert!(!steps.iter().any(|s| s.program == "chown"));
-    assert!(!steps.iter().any(|s| s.stdin.is_some() && s.description.contains("index.html")));
+    assert!(
+        !steps
+            .iter()
+            .any(|s| s.stdin.is_some() && s.description.contains("index.html"))
+    );
     assert!(!steps.iter().any(|s| s.description.contains("SQL")));
     assert!(!steps.iter().any(|s| s.description.contains(".env")));
 }
@@ -147,7 +178,12 @@ fn apache_conf_matches_php_output() {
     let steps = ngaw_domain::generate::build_steps(&a, "pw");
     let conf = steps
         .iter()
-        .find(|s| s.args.first().map(String::as_str) == Some("tee") && s.args.iter().any(|a| a.contains("/etc/apache2/sites-available/")))
+        .find(|s| {
+            s.args.first().map(String::as_str) == Some("tee")
+                && s.args
+                    .iter()
+                    .any(|a| a.contains("/etc/apache2/sites-available/"))
+        })
         .expect("vhost step")
         .stdin
         .as_deref()
@@ -204,4 +240,80 @@ fn password_shape_matches_php_generator() {
         assert!(pw.chars().filter(|c| c.is_ascii_digit()).count() >= 2);
         assert!(pw.chars().filter(|c| !c.is_ascii_alphanumeric()).count() >= 2);
     }
+}
+
+fn cf() -> ngaw_domain::cloudflare::Cloudflare {
+    ngaw_domain::cloudflare::Cloudflare {
+        api_token: "secret-token".into(),
+        default_ip: "203.0.113.10".into(),
+    }
+}
+
+#[test]
+fn cloudflare_step_is_first_and_not_sudo_wrapped() {
+    let mut a = answers();
+    a.subdomain = "app".into();
+    let steps = ngaw_domain::generate::build_steps_with_cf(&a, "pw", Some(cf()));
+    let first = steps.first().expect("at least one step");
+    assert!(first.description.contains("Cloudflare A record"));
+    assert_eq!(first.program, "sh");
+    assert!(first.args.first().map(String::as_str) == Some("-c"));
+}
+
+#[test]
+fn cloudflare_step_creates_proxied_a_record_for_fqn() {
+    let mut a = answers();
+    a.subdomain = "app".into();
+    let steps = ngaw_domain::generate::build_steps_with_cf(&a, "pw", Some(cf()));
+    let script = &steps
+        .first()
+        .expect("cloudflare step")
+        .args
+        .get(1)
+        .expect("script arg");
+    assert!(script.contains("\"type\":\"A\""));
+    assert!(script.contains("\"name\":\"app.example.com\""));
+    assert!(script.contains("\"content\":\"203.0.113.10\""));
+    assert!(script.contains("\"ttl\":1"));
+    assert!(script.contains("\"proxied\":true"));
+    // Zone lookup uses the bare domain, not the fqn.
+    assert!(script.contains("'name=example.com'"));
+    assert!(script.contains("secret-token"));
+}
+
+#[test]
+fn cloudflare_step_skipped_without_config() {
+    let steps = ngaw_domain::generate::build_steps_with_cf(&answers(), "pw", None);
+    assert!(!steps
+        .iter()
+        .any(|s| s.description.contains("Cloudflare A record")));
+}
+
+#[test]
+fn cloudflare_token_masked_in_describe_step() {
+    let mut a = answers();
+    a.subdomain = "app".into();
+    let token = "super-secret-token";
+    let c = ngaw_domain::cloudflare::Cloudflare {
+        api_token: token.into(),
+        default_ip: "203.0.113.10".into(),
+    };
+    let steps = ngaw_domain::generate::build_steps_with_cf(&a, "pw", Some(c));
+    let described =
+        ngaw_domain::execute::describe_step_masked(steps.first().unwrap(), Some(token));
+    assert!(!described.contains(token));
+    assert!(described.contains("***"));
+}
+
+#[test]
+fn no_fluentbit_steps_are_generated() {
+    let steps = ngaw_domain::generate::build_steps_with_cf(&answers(), "pw", Some(cf()));
+    assert!(!steps.iter().any(|s| {
+        s.args
+            .iter()
+            .any(|arg| arg == "/etc/fluent-bit/fluent-bit.conf")
+    }));
+    assert!(!steps
+        .iter()
+        .any(|s| s.description.contains("Restart Fluent Bit")));
 }
