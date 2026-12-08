@@ -1,4 +1,4 @@
-use anyhow::{Result, bail};
+use anyhow::Result;
 use homelab_domain::config::{self, Answers, Server};
 use homelab_domain::ui;
 use homelab_domain::{execute, generate, password};
@@ -56,9 +56,9 @@ fn main() -> Result<()> {
         print_followups(&answers);
         // Rebuild the non-interactive equivalent of this run so the user can apply it with one command.
         let mut rerun = if answers.subdomain.is_empty() {
-            format!("homelab-domain {}", answers.domain)
+            "homelab-domain www".to_string()
         } else {
-            format!("homelab-domain {}.{}", answers.subdomain, answers.domain)
+            format!("homelab-domain {}", answers.subdomain)
         };
         rerun.push_str(&format!(" {}", answers.server_user));
         rerun.push_str(&format!(" --root {}", answers.web_root));
@@ -205,33 +205,20 @@ fn print_followups(a: &Answers) {
     }
 }
 
-/// Non-interactive mode: `homelab-domain sub.domain.tld [username]`.
-/// A 2+ label argument is `sub.domain.tld`; a single-label TLD-only value is
-/// invalid. Everything else falls back to defaults (matching prompt defaults).
+/// Non-interactive mode: `homelab-domain <subdomain> [username]`.
+/// Domain is always home.arpa; the argument is the site/subdomain name.
+/// Everything else falls back to defaults (matching prompt defaults).
 fn from_args(
-    domain: &str,
+    subdomain: &str,
     user: Option<&str>,
     web_root: Option<String>,
     opts: &[String],
 ) -> Result<Answers> {
-    let domain = domain.trim().to_lowercase();
-    if !matches!(
-        config::validate_domain(&domain),
-        inquire::validator::Validation::Valid
-    ) {
-        bail!("invalid domain: {domain} (expected sub.domain.tld or domain.tld)");
-    }
-
-    // `a.b.c` -> subdomain `a`, domain `b.c`; `a.b` -> bare domain (implicit www).
-    let (subdomain, domain) = match domain.split_once('.') {
-        Some((first, rest)) if rest.contains('.') => (first.to_string(), rest.to_string()),
-        Some((_, _)) => (String::new(), domain),
-        None => unreachable!("validated domain always has a dot"),
-    };
+    let subdomain = subdomain.trim().to_lowercase();
 
     Ok(Answers {
         server_user: user.map(str::to_string).unwrap_or_else(whoami_default),
-        domain,
+        domain: "home.arpa".to_string(),
         subdomain,
         web_root: web_root.unwrap_or_else(web_root_default),
         server: Server::Nginx,

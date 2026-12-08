@@ -40,13 +40,14 @@ impl Answers {
         self.subdomain.len() <= 1
     }
 
-    /// Document root relative to the web root, e.g. `example.com[/public]`
-    /// when no subdomain, else `sub.domain.tld[/public]`.
+    /// Document root relative to the web root. With the fixed `home.arpa`
+    /// domain the folder is just the site name (`www` when no subdomain), so
+    /// folders never carry the home.arpa suffix.
     pub fn dir(&self) -> String {
         let folder = if self.is_implicit_www() {
-            self.domain.clone()
+            "www".to_string()
         } else {
-            self.fqn()
+            self.subdomain.clone()
         };
         let suffix = if self.public { "/public" } else { "" };
         format!("{folder}{suffix}")

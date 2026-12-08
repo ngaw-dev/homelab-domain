@@ -3,7 +3,7 @@ use homelab_domain::config::{Answers, Server};
 fn answers() -> Answers {
     Answers {
         server_user: "deploy".into(),
-        domain: "example.com".into(),
+        domain: "home.arpa".into(),
         subdomain: String::new(),
         web_root: "/var/www".into(),
         server: Server::Nginx,
@@ -34,26 +34,27 @@ fn docker_answers() -> Answers {
 
 #[test]
 fn fqn_bare_domain_when_no_subdomain() {
-    assert_eq!(answers().fqn(), "example.com");
+    // No subdomain keeps the fixed domain as the fqn (implicit www folder).
+    assert_eq!(answers().fqn(), "home.arpa");
 }
 
 #[test]
 fn fqn_includes_subdomain_when_given() {
     let mut a = answers();
     a.subdomain = "app".into();
-    assert_eq!(a.fqn(), "app.example.com");
+    assert_eq!(a.fqn(), "app.home.arpa");
 }
 
 #[test]
-fn dir_uses_public_suffix_and_bare_domain() {
-    assert_eq!(answers().dir(), "example.com/public");
+fn dir_uses_public_suffix_and_site_name() {
+    assert_eq!(answers().dir(), "www/public");
 }
 
 #[test]
 fn dir_without_public_uses_bare_root() {
     let mut a = answers();
     a.public = false;
-    assert_eq!(a.dir(), "example.com");
+    assert_eq!(a.dir(), "www");
 }
 
 #[test]
@@ -61,31 +62,31 @@ fn dir_with_explicit_subdomain() {
     let mut a = answers();
     a.subdomain = "app".into();
     a.public = false;
-    assert_eq!(a.dir(), "app.example.com");
+    assert_eq!(a.dir(), "app");
 }
 
 #[test]
 fn root_defaults_under_web_root() {
     let a = answers();
-    assert_eq!(a.root(), "/var/www/example.com/public");
+    assert_eq!(a.root(), "/var/www/www/public");
     let mut b = a;
     b.web_root = "/home/docker/personal".into();
     b.public = false;
-    assert_eq!(b.root(), "/home/docker/personal/example.com");
+    assert_eq!(b.root(), "/home/docker/personal/www");
 }
 
 #[test]
 fn db_identifiers_replace_dots_and_dashes() {
     let mut a = answers();
     a.subdomain = "my-app".into();
-    assert_eq!(a.dbname(), "my_app_example_com");
-    assert_eq!(a.username(), "my_app_example_com_user");
+    assert_eq!(a.dbname(), "my_app_home_arpa");
+    assert_eq!(a.username(), "my_app_home_arpa_user");
 }
 
 #[test]
 fn validate_domain_accepts_valid() {
     assert!(
-        homelab_domain::config::validate_domain("example.com")
+        homelab_domain::config::validate_domain("home.arpa")
             == inquire::validator::Validation::Valid
     );
     assert!(
@@ -128,13 +129,13 @@ fn nginx_conf_contains_expected_blocks() {
         .expect("vhost step");
     let conf = conf_step.stdin.as_deref().unwrap();
     assert!(conf.contains("listen 443 ssl;"));
-    assert!(conf.contains("server_name example.com www.example.com;"));
+    assert!(conf.contains("server_name home.arpa www.home.arpa;"));
     assert!(conf.contains("return 301 https://$host$request_uri;"));
     assert!(conf.contains("fastcgi_pass unix:/run/php/php8.3-fpm.sock;"));
     assert!(conf.contains("deny all;"));
-    assert!(conf.contains("access_log /var/log/nginx/example.com.access.log;"));
-    assert!(conf.contains("ssl_certificate /etc/ssl/certs/example.com.crt;"));
-    assert!(conf.contains("ssl_certificate_key /etc/ssl/private/example.com.key;"));
+    assert!(conf.contains("access_log /var/log/nginx/home.arpa.access.log;"));
+    assert!(conf.contains("ssl_certificate /etc/ssl/certs/home.arpa.crt;"));
+    assert!(conf.contains("ssl_certificate_key /etc/ssl/private/home.arpa.key;"));
 }
 
 #[test]
@@ -172,10 +173,10 @@ fn site_cert_is_signed_by_reusable_local_ca() {
         value_after("-CAkey"),
         Some("/etc/ssl/private/homelab-root-ca.key")
     );
-    assert_eq!(value_after("-out"), Some("/etc/ssl/certs/example.com.crt"));
+    assert_eq!(value_after("-out"), Some("/etc/ssl/certs/home.arpa.crt"));
     assert_eq!(
         value_after("-keyout"),
-        Some("/etc/ssl/private/example.com.key")
+        Some("/etc/ssl/private/home.arpa.key")
     );
     assert!(value_after("-set_serial").is_some());
 }
@@ -220,7 +221,7 @@ fn cert_san_covers_fqn_and_implicit_www() {
         .iter()
         .find(|a| a.starts_with("subjectAltName="))
         .expect("subjectAltName");
-    assert_eq!(san, "subjectAltName=DNS:example.com,DNS:www.example.com");
+    assert_eq!(san, "subjectAltName=DNS:home.arpa,DNS:www.home.arpa");
 }
 
 #[test]
@@ -232,7 +233,7 @@ fn cert_san_is_fqn_only_for_explicit_subdomain() {
         .flat_map(|s| s.args.iter())
         .find(|a| a.starts_with("subjectAltName="))
         .expect("subjectAltName");
-    assert_eq!(san, "subjectAltName=DNS:glitchtip.example.com");
+    assert_eq!(san, "subjectAltName=DNS:glitchtip.home.arpa");
 }
 
 #[test]
@@ -250,7 +251,7 @@ fn nginx_docker_conf_proxies_to_host_port() {
         .stdin
         .as_deref()
         .unwrap();
-    assert!(conf.contains("server_name glitchtip.example.com;"));
+    assert!(conf.contains("server_name glitchtip.home.arpa;"));
     assert!(conf.contains("return 301 https://$host$request_uri;"));
     assert!(conf.contains("listen 443 ssl;"));
     assert!(conf.contains("proxy_pass http://127.0.0.1:8091;"));
@@ -258,7 +259,7 @@ fn nginx_docker_conf_proxies_to_host_port() {
     assert!(conf.contains("proxy_set_header X-Real-IP $remote_addr;"));
     assert!(conf.contains("proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;"));
     assert!(conf.contains("proxy_set_header X-Forwarded-Proto $scheme;"));
-    assert!(conf.contains("access_log /var/log/nginx/glitchtip.example.com.access.log;"));
+    assert!(conf.contains("access_log /var/log/nginx/glitchtip.home.arpa.access.log;"));
     assert!(!conf.contains("root /var/www"));
     assert!(!conf.contains("try_files"));
     assert!(!conf.contains("fastcgi"));
@@ -284,12 +285,12 @@ fn mysql_step_uses_shared_password() {
     let steps = homelab_domain::generate::build_steps(&answers(), "S3cret!pw");
     let sql = steps
         .iter()
-        .find(|s| s.args.iter().any(|a| a.ends_with("mysql-example.com.sql")))
+        .find(|s| s.args.iter().any(|a| a.ends_with("mysql-home.arpa.sql")))
         .expect("mysql step")
         .stdin
         .as_deref()
         .unwrap();
-    assert!(sql.contains("CREATE DATABASE example_com;"));
+    assert!(sql.contains("CREATE DATABASE home_arpa;"));
     assert!(sql.contains("IDENTIFIED BY 'S3cret!pw'"));
 }
 
