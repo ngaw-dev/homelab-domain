@@ -114,15 +114,8 @@ fn run_step(step: &Step, quiet: bool) -> std::result::Result<(), Failure> {
 }
 
 /// Human-readable rendering of a step for --dry-run and the approval prompt.
-/// The Cloudflare API token is masked so it never leaks in output.
 pub fn describe_step(step: &Step) -> String {
-    let described = describe_step_masked(step, None);
-    if let Ok(token) = std::env::var("CLOUDFLARE_API_TOKEN")
-        && !token.is_empty()
-    {
-        return described.replace(&token, "***");
-    }
-    described
+    describe_step_masked(step, None)
 }
 
 /// describe_step with an explicit secret to mask (used by tests and callers

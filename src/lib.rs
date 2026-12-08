@@ -1,4 +1,3 @@
-pub mod cloudflare;
 pub mod config;
 pub mod execute;
 pub mod generate;
