@@ -133,6 +133,106 @@ fn nginx_conf_contains_expected_blocks() {
     assert!(conf.contains("fastcgi_pass unix:/run/php/php8.3-fpm.sock;"));
     assert!(conf.contains("deny all;"));
     assert!(conf.contains("access_log /var/log/nginx/example.com.access.log;"));
+    assert!(conf.contains("ssl_certificate /etc/ssl/certs/example.com.crt;"));
+    assert!(conf.contains("ssl_certificate_key /etc/ssl/private/example.com.key;"));
+}
+
+#[test]
+fn no_https_skips_ca_and_trust_steps() {
+    let mut a = answers();
+    a.nginx_https = false;
+    let steps = homelab_domain::generate::build_steps(&a, "pw");
+    assert!(
+        !steps
+            .iter()
+            .any(|s| s.description.contains("local root CA") || s.description.contains("local CA"))
+    );
+    assert!(!steps.iter().any(|s| s.args.iter().any(|arg| arg == "-CA")));
+}
+
+#[test]
+fn site_cert_is_signed_by_reusable_local_ca() {
+    let steps = homelab_domain::generate::build_steps(&answers(), "pw");
+    let cert = steps
+        .iter()
+        .find(|s| s.args.iter().any(|a| a == "-CA"))
+        .expect("site cert step");
+    let value_after = |flag: &str| {
+        cert.args
+            .iter()
+            .position(|a| a == flag)
+            .and_then(|i| cert.args.get(i + 1))
+            .map(String::as_str)
+    };
+    assert_eq!(
+        value_after("-CA"),
+        Some("/etc/ssl/certs/homelab-root-ca.crt")
+    );
+    assert_eq!(
+        value_after("-CAkey"),
+        Some("/etc/ssl/private/homelab-root-ca.key")
+    );
+    assert_eq!(value_after("-out"), Some("/etc/ssl/certs/example.com.crt"));
+    assert_eq!(
+        value_after("-keyout"),
+        Some("/etc/ssl/private/example.com.key")
+    );
+    assert!(value_after("-set_serial").is_some());
+}
+
+#[test]
+fn local_ca_is_created_once_and_trusted() {
+    let steps = homelab_domain::generate::build_steps(&answers(), "pw");
+    let ensure = steps
+        .iter()
+        .find(|s| s.description.contains("Ensure local root CA"))
+        .expect("CA ensure step");
+    let script = ensure.args.last().unwrap();
+    // Skips regeneration when both files already exist.
+    assert!(script.contains("if [ ! -s /etc/ssl/private/homelab-root-ca.key ]"));
+    assert!(script.contains("[ ! -s /etc/ssl/certs/homelab-root-ca.crt ]"));
+    assert!(script.contains("chmod 644 /etc/ssl/certs/homelab-root-ca.crt"));
+
+    let trust = steps
+        .iter()
+        .find(|s| s.description.contains("system trust store"))
+        .expect("trust step");
+    let script = trust.args.last().unwrap();
+    assert!(script.contains("update-ca-certificates"));
+    assert!(script.contains("/usr/local/share/ca-certificates"));
+
+    let ca_copy = steps
+        .iter()
+        .find(|s| s.description.contains("Save local CA cert"))
+        .expect("CA copy step");
+    assert_eq!(ca_copy.args.last().unwrap(), "/var/www/homelab-root-ca.crt");
+}
+
+#[test]
+fn cert_san_covers_fqn_and_implicit_www() {
+    let steps = homelab_domain::generate::build_steps(&answers(), "pw");
+    let cert = steps
+        .iter()
+        .find(|s| s.args.iter().any(|a| a == "-addext"))
+        .expect("cert step with SAN");
+    let san = cert
+        .args
+        .iter()
+        .find(|a| a.starts_with("subjectAltName="))
+        .expect("subjectAltName");
+    assert_eq!(san, "subjectAltName=DNS:example.com,DNS:www.example.com");
+}
+
+#[test]
+fn cert_san_is_fqn_only_for_explicit_subdomain() {
+    let a = docker_answers();
+    let steps = homelab_domain::generate::build_steps(&a, "pw");
+    let san = steps
+        .iter()
+        .flat_map(|s| s.args.iter())
+        .find(|a| a.starts_with("subjectAltName="))
+        .expect("subjectAltName");
+    assert_eq!(san, "subjectAltName=DNS:glitchtip.example.com");
 }
 
 #[test]

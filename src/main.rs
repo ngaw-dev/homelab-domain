@@ -126,11 +126,15 @@ fn main() -> Result<()> {
 
 /// Value after `--root <path>` or `--root=<path>`.
 fn flag_value(args: &[String], flag: &str) -> Option<String> {
-    args.iter().position(|a| a == flag).and_then(|i| args.get(i + 1)).cloned().or_else(|| {
-        args.iter()
-            .find_map(|a| a.strip_prefix(&format!("{flag}=")))
-            .map(str::to_string)
-    })
+    args.iter()
+        .position(|a| a == flag)
+        .and_then(|i| args.get(i + 1))
+        .cloned()
+        .or_else(|| {
+            args.iter()
+                .find_map(|a| a.strip_prefix(&format!("{flag}=")))
+                .map(str::to_string)
+        })
 }
 
 /// Expand a leading `~` to the home dir (default root lives there).
@@ -166,19 +170,50 @@ fn print_followups(a: &Answers) {
             format!("sudo psql -U postgres -f {domain_folder}/pgsql-{fqn}.sql"),
         ));
     }
-    if cmds.is_empty() {
-        return;
+    if !cmds.is_empty() {
+        println!("\n{}", ui::section("Run these manually"));
+        for (label, cmd) in cmds {
+            println!("  {} {}", label, cmd.bright_blue());
+        }
     }
-    println!("\n{}", ui::section("Run these manually"));
-    for (label, cmd) in cmds {
-        println!("  {} {}", label, cmd.bright_blue());
+
+    if a.nginx_https {
+        let ca_file = format!("{}/homelab-root-ca.crt", a.web_root.trim_end_matches('/'));
+        println!(
+            "\n{}",
+            ui::section("Trust the local CA (one-time per device)")
+        );
+        println!("  {} {}", "CA cert:".dimmed(), ca_file.bright_blue());
+        println!(
+            "  {} {}",
+            "macOS:".dimmed(),
+            "sudo security add-trusted-cert -d -r trustRoot -k /Library/Keychains/System.keychain homelab-root-ca.crt"
+                .bright_blue()
+        );
+        println!(
+            "  {} {}",
+            "Firefox:".dimmed(),
+            "Settings > Privacy & Security > Certificates > Manage Certificates > Authorities > Import"
+                .bright_blue()
+        );
+        println!(
+            "  {} {}",
+            "Chrome/Brave:".dimmed(),
+            "uses the system store; restart it after trusting. Install libnss3-tools before the run to auto-trust the NSS DB."
+                .dimmed()
+        );
     }
 }
 
 /// Non-interactive mode: `homelab-domain sub.domain.tld [username]`.
 /// A 2+ label argument is `sub.domain.tld`; a single-label TLD-only value is
 /// invalid. Everything else falls back to defaults (matching prompt defaults).
-fn from_args(domain: &str, user: Option<&str>, web_root: Option<String>, opts: &[String]) -> Result<Answers> {
+fn from_args(
+    domain: &str,
+    user: Option<&str>,
+    web_root: Option<String>,
+    opts: &[String],
+) -> Result<Answers> {
     let domain = domain.trim().to_lowercase();
     if !matches!(
         config::validate_domain(&domain),
@@ -227,10 +262,7 @@ fn print_summary(a: &Answers) {
     println!("{}", ui::label_value("Docroot", &docroot));
     println!(
         "{}",
-        ui::label_value(
-            "SSL",
-            if a.nginx_https { "self-signed" } else { "none" }
-        )
+        ui::label_value("SSL", if a.nginx_https { "local CA" } else { "none" })
     );
     let mut dbs: Vec<&str> = Vec::new();
     if a.db_mysql {
@@ -305,8 +337,7 @@ fn prompt(web_root: Option<String>) -> Result<Answers> {
             .prompt()?;
     }
 
-    let (mut nginx_https, mut nginx_php, nginx_logs, nginx_deny) =
-        (false, false, true, true);
+    let (mut nginx_https, mut nginx_php, nginx_logs, nginx_deny) = (false, false, true, true);
     let mut docker_host_port = 0;
     if docker {
         nginx_https = true;
