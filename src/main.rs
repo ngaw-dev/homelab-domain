@@ -13,6 +13,11 @@ fn main() -> Result<()> {
         .filter(|a| !a.starts_with('-'))
         .cloned()
         .collect();
+    let opts: Vec<String> = args
+        .iter()
+        .filter(|a| a.starts_with("--") && !["--yes", "--root"].contains(&a.as_str()))
+        .cloned()
+        .collect();
     let root_opt = flag_value(&args, "--root").map(|v| expand_tilde(&v));
 
     println!("{}", ui::banner());
@@ -23,8 +28,8 @@ fn main() -> Result<()> {
 
     let answers = match positional.as_slice() {
         [] => prompt(root_opt)?,
-        [domain] => from_args(domain, None, root_opt)?,
-        [domain, user, ..] => from_args(domain, Some(user), root_opt)?,
+        [domain] => from_args(domain, None, root_opt, &opts)?,
+        [domain, user, ..] => from_args(domain, Some(user), root_opt, &opts)?,
     };
 
     let db_password = if answers.db_mysql || answers.db_pgsql {
@@ -50,12 +55,35 @@ fn main() -> Result<()> {
         }
         print_followups(&answers);
         // Rebuild the non-interactive equivalent of this run so the user can apply it with one command.
-        let mut rerun = format!("homelab-domain {}", answers.domain);
-        if !answers.subdomain.is_empty() {
-            rerun = format!("homelab-domain {}.{}", answers.subdomain, answers.domain);
-        }
+        let mut rerun = if answers.subdomain.is_empty() {
+            format!("homelab-domain {}", answers.domain)
+        } else {
+            format!("homelab-domain {}.{}", answers.subdomain, answers.domain)
+        };
         rerun.push_str(&format!(" {}", answers.server_user));
         rerun.push_str(&format!(" --root {}", answers.web_root));
+        if !answers.public {
+            rerun.push_str(" --no-public");
+        }
+        if !answers.nginx_https {
+            rerun.push_str(" --no-https");
+        }
+        if !answers.nginx_php {
+            rerun.push_str(" --no-php");
+        }
+        if !answers.nginx_logs {
+            rerun.push_str(" --no-logs");
+        }
+        if !answers.nginx_deny {
+            rerun.push_str(" --no-deny");
+        }
+        if !answers.db_mysql {
+            rerun.push_str(" --no-mysql");
+        }
+        if answers.db_pgsql {
+            rerun.push_str(" --pgsql");
+        }
+        rerun.push_str(" -y");
         println!(
             "\n{} {}",
             ui::info("Dry run — nothing executed. Apply it with:"),
@@ -150,7 +178,7 @@ fn print_followups(a: &Answers) {
 /// Non-interactive mode: `homelab-domain sub.domain.tld [username]`.
 /// A 2+ label argument is `sub.domain.tld`; a single-label TLD-only value is
 /// invalid. Everything else falls back to defaults (matching prompt defaults).
-fn from_args(domain: &str, user: Option<&str>, web_root: Option<String>) -> Result<Answers> {
+fn from_args(domain: &str, user: Option<&str>, web_root: Option<String>, opts: &[String]) -> Result<Answers> {
     let domain = domain.trim().to_lowercase();
     if !matches!(
         config::validate_domain(&domain),
@@ -172,15 +200,15 @@ fn from_args(domain: &str, user: Option<&str>, web_root: Option<String>) -> Resu
         subdomain,
         web_root: web_root.unwrap_or_else(web_root_default),
         server: Server::Nginx,
-        public: true,
-        nginx_https: true,
-        nginx_php: true,
-        nginx_logs: true,
-        nginx_deny: true,
+        public: !opts.contains(&"--no-public".to_string()),
+        nginx_https: !opts.contains(&"--no-https".to_string()),
+        nginx_php: !opts.contains(&"--no-php".to_string()),
+        nginx_logs: !opts.contains(&"--no-logs".to_string()),
+        nginx_deny: !opts.contains(&"--no-deny".to_string()),
         docker: false,
         docker_host_port: 0,
-        db_mysql: true,
-        db_pgsql: false,
+        db_mysql: !opts.contains(&"--no-mysql".to_string()),
+        db_pgsql: opts.contains(&"--pgsql".to_string()),
     })
 }
 
