@@ -115,7 +115,7 @@ fn web_root_default() -> String {
 /// Commands the user must run manually, e.g. importing the generated SQL.
 fn print_followups(a: &Answers) {
     let fqn = a.fqn();
-    let domain_folder = format!("{}/{}", a.web_root.trim_end_matches('/'), a.domain);
+    let domain_folder = a.web_root.trim_end_matches('/').to_string();
     let mut cmds: Vec<(&str, String)> = Vec::new();
     if a.db_mysql {
         cmds.push((
@@ -158,6 +158,7 @@ fn from_args(domain: &str, user: Option<&str>, web_root: Option<String>) -> Resu
     };
 
     Ok(Answers {
+        // Fixed cert email; not prompted.
         email: "hello@ngaw.xyz".into(),
         server_user: user.map(str::to_string).unwrap_or_else(whoami_default),
         domain,
@@ -165,7 +166,6 @@ fn from_args(domain: &str, user: Option<&str>, web_root: Option<String>) -> Resu
         web_root: web_root.unwrap_or_else(web_root_default),
         server: Server::Nginx,
         public: true,
-        letsencrypt: false,
         nginx_https: true,
         nginx_php: true,
         nginx_logs: true,
@@ -188,14 +188,13 @@ fn print_summary(a: &Answers) {
         "— (docker proxy)".to_string()
     } else {
         a.root()
-    };    println!("{}", ui::label_value("Docroot", &docroot));
+    };
+    println!("{}", ui::label_value("Docroot", &docroot));
     println!(
         "{}",
         ui::label_value(
             "SSL",
-            if a.letsencrypt {
-                "Let's Encrypt"
-            } else if a.nginx_https {
+            if a.nginx_https {
                 "self-signed"
             } else {
                 "none"
@@ -234,8 +233,6 @@ fn whoami_default() -> String {
 }
 
 fn prompt(web_root: Option<String>) -> Result<Answers> {
-    let email = Text::new("Email").with_default("hello@ngaw.xyz").prompt()?;
-
     let server_user = Text::new("Server username (for file ownership)")
         .with_default(whoami_default().as_str())
         .prompt()?;
@@ -270,13 +267,10 @@ fn prompt(web_root: Option<String>) -> Result<Answers> {
         _ => (Server::Nginx, false),
     };
 
-    let (mut public, mut letsencrypt) = (false, false);
+    let mut public = false;
     if !docker {
         public = Confirm::new("Use public directory?")
             .with_default(true)
-            .prompt()?;
-        letsencrypt = Confirm::new("Let's Encrypt cert?")
-            .with_default(false)
             .prompt()?;
     }
 
@@ -313,14 +307,13 @@ fn prompt(web_root: Option<String>) -> Result<Answers> {
     }
 
     Ok(Answers {
-        email,
+        email: "hello@ngaw.xyz".into(),
         server_user,
         domain,
         subdomain,
         web_root,
         server,
         public,
-        letsencrypt,
         nginx_https,
         nginx_php,
         nginx_logs,

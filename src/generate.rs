@@ -53,22 +53,11 @@ pub fn build_steps(a: &Answers, db_password: &str) -> Vec<Step> {
         });
     }
 
-    // Let's Encrypt, after the site is live.
-    if a.letsencrypt {
-        steps.push(Step {
-            description: "Obtain Let's Encrypt certificate".into(),
-            icon: "🔒",
-            program: "certbot".into(),
-            args: vec!["--nginx".into(), "-d".into(), fqn.clone()],
-            stdin: None,
-        });
-    }
-
-    // Databases: save SQL to the domain folder for the user to import.
+    // Databases: save SQL directly in the web root for the user to import.
     let password = db_password;
     let dbname = a.dbname();
     let username = a.username();
-    let domain_folder = format!("{}/{}", a.web_root.trim_end_matches('/'), a.domain);
+    let domain_folder = a.web_root.trim_end_matches('/').to_string();
     let has_files = a.db_mysql || a.db_pgsql || env_snippet(a, db_password).is_some();
     if has_files {
         steps.push(Step {
@@ -110,8 +99,7 @@ pub fn build_steps(a: &Answers, db_password: &str) -> Vec<Step> {
         });
     }
 
-    // Save .env as <fqn>.env in the domain folder, e.g.
-    // apple.mango.com -> <web_root>/mango/apple.mango.com.env
+    // Save .env as env-<fqn> in the web root.
     if let Some(env) = env_snippet(a, db_password) {
         let env_path = format!("{domain_folder}/env-{fqn}");
         steps.push(Step {
@@ -176,7 +164,7 @@ fn nginx_steps(a: &Answers, fqn: &str) -> Vec<Step> {
         conf.push_str("    listen 80;\n    listen [::]:80;\n\n");
     }
     conf.push_str(&format!("    server_name {server_names};\n\n"));
-    if a.nginx_https && !a.letsencrypt {
+    if a.nginx_https {
         conf.push_str(&format!(
             "    ssl_certificate /etc/ssl/certs/{fqn}-selfsigned.crt;\n"
         ));
@@ -254,7 +242,7 @@ fn nginx_steps(a: &Answers, fqn: &str) -> Vec<Step> {
         },
     ];
 
-    if a.nginx_https && !a.letsencrypt {
+    if a.nginx_https {
         steps.push(Step {
             description: "Generate self-signed certificate".into(),
             icon: "🔑",

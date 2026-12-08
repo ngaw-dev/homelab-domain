@@ -9,7 +9,6 @@ fn answers() -> Answers {
         web_root: "/var/www".into(),
         server: Server::Nginx,
         public: true,
-        letsencrypt: false,
         nginx_https: true,
         nginx_php: true,
         nginx_logs: true,
@@ -47,15 +46,15 @@ fn fqn_includes_subdomain_when_given() {
 }
 
 #[test]
-fn dir_uses_public_suffix_and_www() {
-    assert_eq!(answers().dir(), "example.com/www/public");
+fn dir_uses_public_suffix_and_bare_domain() {
+    assert_eq!(answers().dir(), "example.com/public");
 }
 
 #[test]
 fn dir_without_public_uses_bare_root() {
     let mut a = answers();
     a.public = false;
-    assert_eq!(a.dir(), "example.com/www");
+    assert_eq!(a.dir(), "example.com");
 }
 
 #[test]
@@ -63,17 +62,17 @@ fn dir_with_explicit_subdomain() {
     let mut a = answers();
     a.subdomain = "app".into();
     a.public = false;
-    assert_eq!(a.dir(), "example.com/app");
+    assert_eq!(a.dir(), "app.example.com");
 }
 
 #[test]
 fn root_defaults_under_web_root() {
     let a = answers();
-    assert_eq!(a.root(), "/var/www/example.com/www/public");
+    assert_eq!(a.root(), "/var/www/example.com/public");
     let mut b = a;
     b.web_root = "/home/docker/personal".into();
     b.public = false;
-    assert_eq!(b.root(), "/home/docker/personal/example.com/www");
+    assert_eq!(b.root(), "/home/docker/personal/example.com");
 }
 
 #[test]

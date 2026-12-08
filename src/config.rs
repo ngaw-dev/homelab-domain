@@ -15,7 +15,6 @@ pub struct Answers {
     pub web_root: String,
     pub server: Server,
     pub public: bool,
-    pub letsencrypt: bool,
     pub nginx_https: bool,
     pub nginx_php: bool,
     pub nginx_logs: bool,
@@ -42,15 +41,16 @@ impl Answers {
         self.subdomain.len() <= 1
     }
 
-    /// Document root relative to the web root, e.g. `example.com/www/public`.
+    /// Document root relative to the web root, e.g. `example.com[/public]`
+    /// when no subdomain, else `sub.domain.tld[/public]`.
     pub fn dir(&self) -> String {
-        let subdomain = if self.is_implicit_www() {
-            "www"
+        let folder = if self.is_implicit_www() {
+            self.domain.clone()
         } else {
-            &self.subdomain
+            self.fqn()
         };
         let suffix = if self.public { "/public" } else { "" };
-        format!("{}/{}{}", self.domain, subdomain, suffix)
+        format!("{folder}{suffix}")
     }
 
     /// Absolute document root: web root + dir, without a trailing slash.

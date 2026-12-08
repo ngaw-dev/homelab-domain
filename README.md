@@ -4,13 +4,13 @@ Interactive CLI that sets up nginx vhosts, SSL and database scaffolding for a do
 
 ## What it does
 
-Prompts for email, server username (default `docker`), domain, subdomain, web root (default `~/personal`), server (nginx / nginx docker proxy) and options (public docroot, Let's Encrypt, HTTPS, PHP-FPM, logs, deny dotfiles, MySQL/PostgreSQL), then:
+Prompts for server username (default `docker`), domain, subdomain, web root (default `~/personal`), server (nginx / nginx docker proxy) and options (public docroot, HTTPS, PHP-FPM, logs, deny dotfiles, MySQL/PostgreSQL), then:
 
-- Creates `<web-root>/<domain.tld>/<subdomain>[/public]` with a placeholder `index.html` (web root defaults to `~/personal`, override per run with `--root <path>`)
+- Creates `<web-root>/<domain.tld>[/public]` with a placeholder `index.html`, or `<web-root>/<sub.domain.tld>[/public]` when a subdomain is given
 - Writes and enables the nginx vhost config (`sites-available` + symlink)
-- Generates a self-signed certificate when HTTPS is enabled without Let's Encrypt
-- Saves database SQL to `<web-root>/<domain.tld>/mysql-<fqn>.sql` or `pgsql-<fqn>.sql` for manual import
-- Saves a ready-to-use `.env` to `<web-root>/<domain.tld>/env-<fqn>`
+- Generates a self-signed certificate when HTTPS is enabled
+- Saves database SQL to `<web-root>/mysql-<fqn>.sql` or `pgsql-<fqn>.sql` for manual import
+- Saves a ready-to-use `.env` to `<web-root>/env-<fqn>`
 - Writes the nginx vhost with JSON-formatted access logs when logging is enabled
 - Finishes with `nginx -t` and a service restart
 - Failures don't abort the run — all steps execute and a summary of failed commands is shown at the end
@@ -29,7 +29,7 @@ homelab-domain sub.domain.tld user        # non-interactive, dry run
 homelab-domain sub.domain.tld user -y     # non-interactive, execute
 homelab-domain --root /srv/www -y        # override web root for this run
 ```
-Defaults for the argument mode: web root `~/personal`, nginx, public docroot, HTTPS (self-signed), PHP-FPM, logs, deny dotfiles, MySQL, server user `docker` (no Let's Encrypt, no PostgreSQL).
+Defaults for the argument mode: web root `~/personal`, nginx, public docroot, HTTPS (self-signed), PHP-FPM, logs, deny dotfiles, MySQL, server user `docker` (no PostgreSQL).
 
 With `-y` each step prints as it runs, command output is hidden unless a step fails, and at the end you get:
 
