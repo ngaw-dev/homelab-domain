@@ -49,9 +49,17 @@ fn main() -> Result<()> {
             println!("{}", env.dimmed());
         }
         print_followups(&answers);
+        // Rebuild the non-interactive equivalent of this run so the user can apply it with one command.
+        let mut rerun = format!("homelab-domain {}", answers.domain);
+        if !answers.subdomain.is_empty() {
+            rerun = format!("homelab-domain {}.{}", answers.subdomain, answers.domain);
+        }
+        rerun.push_str(&format!(" {}", answers.server_user));
+        rerun.push_str(&format!(" --root {}", answers.web_root));
         println!(
-            "\n{}",
-            ui::info("Dry run — nothing executed. Re-run with -y to apply.")
+            "\n{} {}",
+            ui::info("Dry run — nothing executed. Apply it with:"),
+            rerun.bright_blue().bold()
         );
         return Ok(());
     }
