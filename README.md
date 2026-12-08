@@ -4,7 +4,7 @@ Interactive CLI that sets up nginx vhosts, SSL and database scaffolding for a do
 
 ## What it does
 
-Prompts for server username (default `docker`), domain, subdomain, web root (default `~/personal`), server (nginx / nginx docker proxy) and options (public docroot, HTTPS, PHP-FPM, logs, deny dotfiles, MySQL/PostgreSQL), then:
+Prompts for server username (default `docker`), domain, subdomain, web root (default `~/personal`), server (nginx / nginx docker proxy) and options (public docroot, HTTPS, PHP-FPM, MySQL/PostgreSQL), then:
 
 - Creates `<web-root>/<domain.tld>[/public]` with a placeholder `index.html`, or `<web-root>/<sub.domain.tld>[/public]` when a subdomain is given
 - Writes and enables the nginx vhost config (`sites-available` + symlink)
@@ -29,7 +29,7 @@ homelab-domain sub.domain.tld user        # non-interactive, dry run
 homelab-domain sub.domain.tld user -y     # non-interactive, execute
 homelab-domain --root /srv/www -y        # override web root for this run
 ```
-Defaults for the argument mode: web root `~/personal`, nginx, public docroot, HTTPS (self-signed), PHP-FPM, logs, deny dotfiles, MySQL, server user `docker` (no PostgreSQL).
+Defaults for the argument mode: web root `~/personal`, nginx, public docroot, HTTPS (self-signed), PHP-FPM, access/error logs, deny dotfiles, MySQL, server user `docker` (no PostgreSQL).
 
 With `-y` each step prints as it runs, command output is hidden unless a step fails, and at the end you get:
 

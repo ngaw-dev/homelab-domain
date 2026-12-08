@@ -158,8 +158,11 @@ fn from_args(domain: &str, user: Option<&str>, web_root: Option<String>) -> Resu
     };
 
     Ok(Answers {
+<<<<<<< Updated upstream
         // Fixed cert email; not prompted.
         email: "hello@ngaw.xyz".into(),
+=======
+>>>>>>> Stashed changes
         server_user: user.map(str::to_string).unwrap_or_else(whoami_default),
         domain,
         subdomain,
@@ -194,11 +197,15 @@ fn print_summary(a: &Answers) {
         "{}",
         ui::label_value(
             "SSL",
+<<<<<<< Updated upstream
             if a.nginx_https {
                 "self-signed"
             } else {
                 "none"
             }
+=======
+            if a.nginx_https { "self-signed" } else { "none" }
+>>>>>>> Stashed changes
         )
     );
     let mut dbs: Vec<&str> = Vec::new();
@@ -275,11 +282,10 @@ fn prompt(web_root: Option<String>) -> Result<Answers> {
     }
 
     let (mut nginx_https, mut nginx_php, mut nginx_logs, mut nginx_deny) =
-        (false, false, false, false);
+        (false, false, true, true);
     let mut docker_host_port = 0;
     if docker {
         nginx_https = true;
-        nginx_logs = true;
         let port = Text::new("Host port (container published on 127.0.0.1)")
             .with_placeholder("8091")
             .with_validator(|v: &str| Ok(config::validate_port(v.trim())))
@@ -290,10 +296,6 @@ fn prompt(web_root: Option<String>) -> Result<Answers> {
             .with_default(true)
             .prompt()?;
         nginx_php = Confirm::new("PHP (PHP-FPM)?").with_default(true).prompt()?;
-        nginx_logs = Confirm::new("Access / error logs?")
-            .with_default(true)
-            .prompt()?;
-        nginx_deny = Confirm::new("Deny dotfiles?").with_default(true).prompt()?;
     }
 
     let (mut db_mysql, mut db_pgsql) = (false, false);
@@ -307,7 +309,10 @@ fn prompt(web_root: Option<String>) -> Result<Answers> {
     }
 
     Ok(Answers {
+<<<<<<< Updated upstream
         email: "hello@ngaw.xyz".into(),
+=======
+>>>>>>> Stashed changes
         server_user,
         domain,
         subdomain,

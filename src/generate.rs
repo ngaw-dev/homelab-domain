@@ -261,8 +261,7 @@ fn nginx_steps(a: &Answers, fqn: &str) -> Vec<Step> {
                 format!("/etc/ssl/certs/{fqn}-selfsigned.crt"),
                 "-subj".into(),
                 format!(
-                    "/C=NZ/ST=Wellington/L=NGAW/O=NGAW/OU=Unit/CN={fqn}/emailAddress={}",
-                    a.email
+                    "/C=NZ/ST=Wellington/L=NGAW/O=NGAW/OU=Unit/CN={fqn}/emailAddress=hello@ngaw.xyz"
                 ),
             ],
             stdin: None,

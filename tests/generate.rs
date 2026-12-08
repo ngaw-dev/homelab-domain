@@ -2,7 +2,6 @@ use homelab_domain::config::{Answers, Server};
 
 fn answers() -> Answers {
     Answers {
-        email: "hello@ngaw.xyz".into(),
         server_user: "deploy".into(),
         domain: "example.com".into(),
         subdomain: String::new(),
