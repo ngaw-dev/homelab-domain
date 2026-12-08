@@ -68,15 +68,16 @@ pub fn build_steps(a: &Answers, db_password: &str) -> Vec<Step> {
     }
 
     // Permissions (docker proxies serve no local files).
+    // shortcut: group fixed to amolw, no www-data needed for a homelab
     if !a.docker {
         steps.push(Step {
-            description: format!("Grant ownership to {}:www-data", a.server_user),
+            description: format!("Grant ownership to {}:{}", a.server_user, a.server_user),
             icon: "👤",
             program: "chown".into(),
             args: vec![
                 "-R".into(),
-                format!("{}:www-data", a.server_user),
-                format!("{}/{}", a.web_root.trim_end_matches('/'), a.domain),
+                format!("{}:{}", a.server_user, a.server_user),
+                format!("{}/{}", a.web_root.trim_end_matches('/'), a.dir()),
             ],
             stdin: None,
         });
