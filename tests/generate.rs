@@ -132,7 +132,7 @@ fn nginx_conf_contains_expected_blocks() {
     assert!(conf.contains("return 301 https://$host$request_uri;"));
     assert!(conf.contains("fastcgi_pass unix:/run/php/php8.3-fpm.sock;"));
     assert!(conf.contains("deny all;"));
-    assert!(conf.contains("access_log /var/log/nginx/example.com.access.log json_logs;"));
+    assert!(conf.contains("access_log /var/log/nginx/example.com.access.log;"));
 }
 
 #[test]
@@ -158,7 +158,7 @@ fn nginx_docker_conf_proxies_to_host_port() {
     assert!(conf.contains("proxy_set_header X-Real-IP $remote_addr;"));
     assert!(conf.contains("proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;"));
     assert!(conf.contains("proxy_set_header X-Forwarded-Proto $scheme;"));
-    assert!(conf.contains("access_log /var/log/nginx/glitchtip.example.com.access.log json_logs;"));
+    assert!(conf.contains("access_log /var/log/nginx/glitchtip.example.com.access.log;"));
     assert!(!conf.contains("root /var/www"));
     assert!(!conf.contains("try_files"));
     assert!(!conf.contains("fastcgi"));

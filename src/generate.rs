@@ -215,7 +215,7 @@ fn nginx_steps(a: &Answers, fqn: &str) -> Vec<Step> {
     }
     if a.nginx_logs {
         conf.push_str(&format!(
-            "\n    access_log /var/log/nginx/{fqn}.access.log json_logs;\n"
+            "\n    access_log /var/log/nginx/{fqn}.access.log;\n"
         ));
         conf.push_str(&format!("    error_log /var/log/nginx/{fqn}.error.log;\n"));
     }
