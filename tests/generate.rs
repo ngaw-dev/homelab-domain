@@ -6,6 +6,7 @@ fn answers() -> Answers {
         server_user: "deploy".into(),
         domain: "example.com".into(),
         subdomain: String::new(),
+        web_root: "/var/www".into(),
         server: Server::Nginx,
         public: true,
         letsencrypt: false,
@@ -63,6 +64,16 @@ fn dir_with_explicit_subdomain() {
     a.subdomain = "app".into();
     a.public = false;
     assert_eq!(a.dir(), "example.com/app");
+}
+
+#[test]
+fn root_defaults_under_web_root() {
+    let a = answers();
+    assert_eq!(a.root(), "/var/www/example.com/www/public");
+    let mut b = a;
+    b.web_root = "/home/docker/personal".into();
+    b.public = false;
+    assert_eq!(b.root(), "/home/docker/personal/example.com/www");
 }
 
 #[test]

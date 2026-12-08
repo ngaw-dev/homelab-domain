@@ -8,7 +8,12 @@ use owo_colors::OwoColorize;
 fn main() -> Result<()> {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let execute_now = args.iter().any(|a| a == "-y" || a == "--yes");
-    let positional: Vec<&String> = args.iter().filter(|a| !a.starts_with('-')).collect();
+    let positional: Vec<String> = args
+        .iter()
+        .filter(|a| !a.starts_with('-'))
+        .cloned()
+        .collect();
+    let root_opt = flag_value(&args, "--root").map(|v| expand_tilde(&v));
 
     println!("{}", ui::banner());
     println!(
@@ -17,9 +22,9 @@ fn main() -> Result<()> {
     );
 
     let answers = match positional.as_slice() {
-        [] => prompt()?,
-        [domain] => from_args(domain, None)?,
-        [domain, user, ..] => from_args(domain, Some(user))?,
+        [] => prompt(root_opt)?,
+        [domain] => from_args(domain, None, root_opt)?,
+        [domain, user, ..] => from_args(domain, Some(user), root_opt)?,
     };
 
     let db_password = if answers.db_mysql || answers.db_pgsql {
@@ -56,7 +61,7 @@ fn main() -> Result<()> {
         println!(
             "\n{} Setup complete. Site root: {}",
             ui::ICON_CHECK,
-            format!("/var/www/{}", answers.dir()).yellow().bold()
+            answers.root().yellow().bold()
         );
     } else {
         println!(
@@ -76,30 +81,51 @@ fn main() -> Result<()> {
             ui::ICON_CHECK,
             "Remaining steps completed. Site root:".green(),
         );
-        println!(
-            "  {}",
-            format!("/var/www/{}", answers.dir()).yellow().bold()
-        );
+        println!("  {}", answers.root().yellow().bold());
     }
     print_followups(&answers);
     Ok(())
 }
 
+/// Value after `--root <path>` or `--root=<path>`.
+fn flag_value(args: &[String], flag: &str) -> Option<String> {
+    args.iter().position(|a| a == flag).and_then(|i| args.get(i + 1)).cloned().or_else(|| {
+        args.iter()
+            .find_map(|a| a.strip_prefix(&format!("{flag}=")))
+            .map(str::to_string)
+    })
+}
+
+/// Expand a leading `~` to the home dir (default root lives there).
+fn expand_tilde(path: &str) -> String {
+    if let Some(rest) = path.strip_prefix("~/") {
+        if let Some(home) = std::env::var_os("HOME") {
+            return format!("{}/{rest}", home.to_string_lossy());
+        }
+    }
+    path.to_string()
+}
+
+/// Default web root: `~/personal`.
+fn web_root_default() -> String {
+    expand_tilde("~/personal")
+}
+
 /// Commands the user must run manually, e.g. importing the generated SQL.
 fn print_followups(a: &Answers) {
     let fqn = a.fqn();
-    let domain_folder = a.domain.as_str();
+    let domain_folder = format!("{}/{}", a.web_root.trim_end_matches('/'), a.domain);
     let mut cmds: Vec<(&str, String)> = Vec::new();
     if a.db_mysql {
         cmds.push((
             "Import MySQL SQL",
-            format!("sudo mysql -u root -p < /var/www/{domain_folder}/mysql-{fqn}.sql"),
+            format!("sudo mysql -u root -p < {domain_folder}/mysql-{fqn}.sql"),
         ));
     }
     if a.db_pgsql {
         cmds.push((
             "Import PostgreSQL SQL",
-            format!("sudo psql -U postgres -f /var/www/{domain_folder}/pgsql-{fqn}.sql"),
+            format!("sudo psql -U postgres -f {domain_folder}/pgsql-{fqn}.sql"),
         ));
     }
     if cmds.is_empty() {
@@ -114,7 +140,7 @@ fn print_followups(a: &Answers) {
 /// Non-interactive mode: `homelab-domain sub.domain.tld [username]`.
 /// A 2+ label argument is `sub.domain.tld`; a single-label TLD-only value is
 /// invalid. Everything else falls back to defaults (matching prompt defaults).
-fn from_args(domain: &str, user: Option<&str>) -> Result<Answers> {
+fn from_args(domain: &str, user: Option<&str>, web_root: Option<String>) -> Result<Answers> {
     let domain = domain.trim().to_lowercase();
     if !matches!(
         config::validate_domain(&domain),
@@ -135,6 +161,7 @@ fn from_args(domain: &str, user: Option<&str>) -> Result<Answers> {
         server_user: user.map(str::to_string).unwrap_or_else(whoami_default),
         domain,
         subdomain,
+        web_root: web_root.unwrap_or_else(web_root_default),
         server: Server::Nginx,
         public: true,
         letsencrypt: false,
@@ -159,9 +186,8 @@ fn print_summary(a: &Answers) {
     let docroot = if a.docker {
         "— (docker proxy)".to_string()
     } else {
-        format!("/var/www/{}", a.dir())
-    };
-    println!("{}", ui::label_value("Docroot", &docroot));
+        a.root()
+    };    println!("{}", ui::label_value("Docroot", &docroot));
     println!(
         "{}",
         ui::label_value(
@@ -206,7 +232,7 @@ fn whoami_default() -> String {
     "docker".into()
 }
 
-fn prompt() -> Result<Answers> {
+fn prompt(web_root: Option<String>) -> Result<Answers> {
     let email = Text::new("Email").with_default("hello@ngaw.xyz").prompt()?;
 
     let server_user = Text::new("Server username (for file ownership)")
@@ -223,6 +249,17 @@ fn prompt() -> Result<Answers> {
         .with_placeholder("www (optional)")
         .prompt()?;
     let subdomain = subdomain.trim().to_string();
+
+    // Asked after the domain; the CLI `--root` flag skips the question.
+    let web_root = match web_root {
+        Some(root) => root,
+        None => expand_tilde(
+            Text::new("Web root (parent folder of site dirs)")
+                .with_default("~/personal")
+                .prompt()?
+                .trim(),
+        ),
+    };
 
     let server = Select::new("Server", vec!["nginx", "nginx docker"])
         .with_starting_cursor(0)
@@ -279,6 +316,7 @@ fn prompt() -> Result<Answers> {
         server_user,
         domain,
         subdomain,
+        web_root,
         server,
         public,
         letsencrypt,

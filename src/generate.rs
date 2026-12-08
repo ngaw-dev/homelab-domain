@@ -12,12 +12,11 @@ pub struct Step {
 
 pub fn build_steps(a: &Answers, db_password: &str) -> Vec<Step> {
     let fqn = a.fqn();
-    let dir = a.dir();
+    let root = a.root();
 
     let mut steps = Vec::new();
 
     // Create document root and placeholder index.html (not for docker proxies).
-    let root = format!("/var/www/{dir}");
     if !a.docker {
         let index_body = format!("<h1>{fqn}</h1>\n");
         steps.push(Step {
@@ -48,7 +47,7 @@ pub fn build_steps(a: &Answers, db_password: &str) -> Vec<Step> {
             args: vec![
                 "-R".into(),
                 format!("{}:www-data", a.server_user),
-                format!("/var/www/{}", a.domain),
+                format!("{}/{}", a.web_root.trim_end_matches('/'), a.domain),
             ],
             stdin: None,
         });
@@ -69,14 +68,14 @@ pub fn build_steps(a: &Answers, db_password: &str) -> Vec<Step> {
     let password = db_password;
     let dbname = a.dbname();
     let username = a.username();
-    let domain_folder = a.domain.as_str();
+    let domain_folder = format!("{}/{}", a.web_root.trim_end_matches('/'), a.domain);
     let has_files = a.db_mysql || a.db_pgsql || env_snippet(a, db_password).is_some();
     if has_files {
         steps.push(Step {
-            description: format!("Create folder /var/www/{domain_folder}"),
+            description: format!("Create folder {domain_folder}"),
             icon: "📁",
             program: "mkdir".into(),
-            args: vec!["-p".into(), format!("/var/www/{domain_folder}")],
+            args: vec!["-p".into(), domain_folder.clone()],
             stdin: None,
         });
     }
@@ -88,10 +87,10 @@ pub fn build_steps(a: &Answers, db_password: &str) -> Vec<Step> {
              FLUSH PRIVILEGES;\n"
         );
         steps.push(Step {
-            description: format!("Save MySQL SQL to /var/www/{domain_folder}/mysql-{fqn}.sql"),
+            description: format!("Save MySQL SQL to {domain_folder}/mysql-{fqn}.sql"),
             icon: "🗃️",
             program: "tee".into(),
-            args: vec![format!("/var/www/{domain_folder}/mysql-{fqn}.sql")],
+            args: vec![format!("{domain_folder}/mysql-{fqn}.sql")],
             stdin: Some(sql),
         });
     }
@@ -103,18 +102,18 @@ pub fn build_steps(a: &Answers, db_password: &str) -> Vec<Step> {
              GRANT ALL ON SCHEMA public TO {username};\n"
         );
         steps.push(Step {
-            description: format!("Save PostgreSQL SQL to /var/www/{domain_folder}/pgsql-{fqn}.sql"),
+            description: format!("Save PostgreSQL SQL to {domain_folder}/pgsql-{fqn}.sql"),
             icon: "🗃️",
             program: "tee".into(),
-            args: vec![format!("/var/www/{domain_folder}/pgsql-{fqn}.sql")],
+            args: vec![format!("{domain_folder}/pgsql-{fqn}.sql")],
             stdin: Some(sql),
         });
     }
 
     // Save .env as <fqn>.env in the domain folder, e.g.
-    // apple.mango.com -> /var/www/mango/apple.mango.com.env
+    // apple.mango.com -> <web_root>/mango/apple.mango.com.env
     if let Some(env) = env_snippet(a, db_password) {
-        let env_path = format!("/var/www/{domain_folder}/env-{fqn}");
+        let env_path = format!("{domain_folder}/env-{fqn}");
         steps.push(Step {
             description: format!("Save .env to {env_path}"),
             icon: "📝",
@@ -155,7 +154,6 @@ pub fn build_steps(a: &Answers, db_password: &str) -> Vec<Step> {
 }
 
 fn nginx_steps(a: &Answers, fqn: &str) -> Vec<Step> {
-    let dir = a.dir();
     let server_names = if a.is_implicit_www() {
         format!("{fqn} www.{fqn}")
     } else {
@@ -199,7 +197,7 @@ fn nginx_steps(a: &Answers, fqn: &str) -> Vec<Step> {
         conf.push_str("        proxy_set_header X-Forwarded-Proto $scheme;\n");
         conf.push_str("    }\n");
     } else {
-        conf.push_str(&format!("    root /var/www/{dir};\n"));
+        conf.push_str(&format!("    root {};\n", a.root()));
         conf.push_str(&format!(
             "    index {}index.html index.htm;\n\n",
             if a.nginx_php { "index.php " } else { "" }

@@ -11,6 +11,8 @@ pub struct Answers {
     pub server_user: String,
     pub domain: String,
     pub subdomain: String,
+    /// Absolute web root path (`~` already expanded), default `$HOME/personal`.
+    pub web_root: String,
     pub server: Server,
     pub public: bool,
     pub letsencrypt: bool,
@@ -40,7 +42,7 @@ impl Answers {
         self.subdomain.len() <= 1
     }
 
-    /// Document root relative to /var/www, e.g. `example.com/www/public`.
+    /// Document root relative to the web root, e.g. `example.com/www/public`.
     pub fn dir(&self) -> String {
         let subdomain = if self.is_implicit_www() {
             "www"
@@ -49,6 +51,11 @@ impl Answers {
         };
         let suffix = if self.public { "/public" } else { "" };
         format!("{}/{}{}", self.domain, subdomain, suffix)
+    }
+
+    /// Absolute document root: web root + dir, without a trailing slash.
+    pub fn root(&self) -> String {
+        format!("{}/{}", self.web_root.trim_end_matches('/'), self.dir())
     }
 
     /// Database name derived from the fqn (`.` and `-` -> `_`).
