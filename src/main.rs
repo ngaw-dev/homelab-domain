@@ -98,10 +98,11 @@ fn flag_value(args: &[String], flag: &str) -> Option<String> {
 
 /// Expand a leading `~` to the home dir (default root lives there).
 fn expand_tilde(path: &str) -> String {
-    if let Some(rest) = path.strip_prefix("~/") {
-        if let Some(home) = std::env::var_os("HOME") {
-            return format!("{}/{rest}", home.to_string_lossy());
-        }
+    if let Some(rest) = path
+        .strip_prefix("~/")
+        .filter(|_| std::env::var_os("HOME").is_some())
+    {
+        return format!("{}/{rest}", std::env::var("HOME").unwrap().to_string_lossy());
     }
     path.to_string()
 }
