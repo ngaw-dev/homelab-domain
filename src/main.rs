@@ -278,8 +278,8 @@ fn print_summary(a: &Answers) {
 }
 
 fn whoami_default() -> String {
-    // Homelab default: containers run as the `docker` user on the server.
-    "docker".into()
+    // Homelab default: server files are owned by amolw.
+    "amolw".into()
 }
 
 fn prompt(web_root: Option<String>) -> Result<Answers> {
