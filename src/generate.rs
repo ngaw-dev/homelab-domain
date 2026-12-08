@@ -1,4 +1,4 @@
-use crate::config::{Answers, Server};
+use crate::config::Answers;
 
 /// One shell command to run, with an optional stdin payload (heredoc body).
 #[derive(Debug)]
