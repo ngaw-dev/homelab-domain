@@ -48,6 +48,7 @@ fn main() -> Result<()> {
             println!("\n{} {}", ui::ICON_DB, ".env (copy into your app)".bold());
             println!("{}", env.dimmed());
         }
+        print_followups(&answers);
         println!(
             "\n{}",
             ui::info("Dry run — nothing executed. Re-run with -y to apply.")
