@@ -171,31 +171,6 @@ fn docker_mode_skips_docroot_and_db_steps() {
 }
 
 #[test]
-fn apache_conf_matches_php_output() {
-    let mut a = answers();
-    a.server = Server::Apache;
-    a.nginx_https = false;
-    let steps = ngaw_domain::generate::build_steps(&a, "pw");
-    let conf = steps
-        .iter()
-        .find(|s| {
-            s.args.first().map(String::as_str) == Some("tee")
-                && s.args
-                    .iter()
-                    .any(|a| a.contains("/etc/apache2/sites-available/"))
-        })
-        .expect("vhost step")
-        .stdin
-        .as_deref()
-        .unwrap();
-    assert!(conf.contains("<VirtualHost *:80>"));
-    assert!(conf.contains("ServerAdmin hello@ngaw.xyz"));
-    assert!(conf.contains("ServerName example.com"));
-    assert!(conf.contains("ServerAlias www.example.com"));
-    assert!(conf.contains("DocumentRoot /var/www/example.com/www/public"));
-}
-
-#[test]
 fn mysql_step_uses_shared_password() {
     let steps = ngaw_domain::generate::build_steps(&answers(), "S3cret!pw");
     let sql = steps
@@ -242,72 +217,9 @@ fn password_shape_matches_php_generator() {
     }
 }
 
-fn cf() -> ngaw_domain::cloudflare::Cloudflare {
-    ngaw_domain::cloudflare::Cloudflare {
-        api_token: "secret-token".into(),
-        default_ip: "203.0.113.10".into(),
-    }
-}
-
-#[test]
-fn cloudflare_step_is_first_and_not_sudo_wrapped() {
-    let mut a = answers();
-    a.subdomain = "app".into();
-    let steps = ngaw_domain::generate::build_steps_with_cf(&a, "pw", Some(cf()));
-    let first = steps.first().expect("at least one step");
-    assert!(first.description.contains("Cloudflare A record"));
-    assert_eq!(first.program, "sh");
-    assert!(first.args.first().map(String::as_str) == Some("-c"));
-}
-
-#[test]
-fn cloudflare_step_creates_proxied_a_record_for_fqn() {
-    let mut a = answers();
-    a.subdomain = "app".into();
-    let steps = ngaw_domain::generate::build_steps_with_cf(&a, "pw", Some(cf()));
-    let script = &steps
-        .first()
-        .expect("cloudflare step")
-        .args
-        .get(1)
-        .expect("script arg");
-    assert!(script.contains("\"type\":\"A\""));
-    assert!(script.contains("\"name\":\"app.example.com\""));
-    assert!(script.contains("\"content\":\"203.0.113.10\""));
-    assert!(script.contains("\"ttl\":1"));
-    assert!(script.contains("\"proxied\":true"));
-    // Zone lookup uses the bare domain, not the fqn.
-    assert!(script.contains("'name=example.com'"));
-    assert!(script.contains("secret-token"));
-}
-
-#[test]
-fn cloudflare_step_skipped_without_config() {
-    let steps = ngaw_domain::generate::build_steps_with_cf(&answers(), "pw", None);
-    assert!(!steps
-        .iter()
-        .any(|s| s.description.contains("Cloudflare A record")));
-}
-
-#[test]
-fn cloudflare_token_masked_in_describe_step() {
-    let mut a = answers();
-    a.subdomain = "app".into();
-    let token = "super-secret-token";
-    let c = ngaw_domain::cloudflare::Cloudflare {
-        api_token: token.into(),
-        default_ip: "203.0.113.10".into(),
-    };
-    let steps = ngaw_domain::generate::build_steps_with_cf(&a, "pw", Some(c));
-    let described =
-        ngaw_domain::execute::describe_step_masked(steps.first().unwrap(), Some(token));
-    assert!(!described.contains(token));
-    assert!(described.contains("***"));
-}
-
 #[test]
 fn no_fluentbit_steps_are_generated() {
-    let steps = ngaw_domain::generate::build_steps_with_cf(&answers(), "pw", Some(cf()));
+    let steps = ngaw_domain::generate::build_steps(&answers(), "pw");
     assert!(!steps.iter().any(|s| {
         s.args
             .iter()

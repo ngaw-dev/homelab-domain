@@ -1,4 +1,3 @@
-use crate::cloudflare::Cloudflare;
 use crate::config::{Answers, Server};
 
 /// One shell command to run, with an optional stdin payload (heredoc body).
@@ -12,24 +11,10 @@ pub struct Step {
 }
 
 pub fn build_steps(a: &Answers, db_password: &str) -> Vec<Step> {
-    build_steps_with_cf(a, db_password, Cloudflare::from_env().ok())
-}
-
-pub fn build_steps_with_cf(
-    a: &Answers,
-    db_password: &str,
-    cf: Option<Cloudflare>,
-) -> Vec<Step> {
     let fqn = a.fqn();
     let dir = a.dir();
 
     let mut steps = Vec::new();
-
-    // Cloudflare A record for the fqn, proxied with TTL auto. Done first so
-    // Let's Encrypt HTTP-01 can resolve the name when it runs later.
-    if let Some(cf) = &cf {
-        steps.push(cloudflare_step(a, &fqn, cf));
-    }
 
     // Create document root and placeholder index.html (not for docker proxies).
     let root = format!("/var/www/{dir}");
@@ -52,10 +37,7 @@ pub fn build_steps_with_cf(
     }
 
     // Vhost config + enable site.
-    match a.server {
-        Server::Nginx => steps.extend(nginx_steps(a, &fqn)),
-        Server::Apache => steps.extend(apache_steps(a, &fqn)),
-    }
+    steps.extend(nginx_steps(a, &fqn));
 
     // Permissions (docker proxies serve no local files).
     if !a.docker {
@@ -74,16 +56,11 @@ pub fn build_steps_with_cf(
 
     // Let's Encrypt, after the site is live.
     if a.letsencrypt {
-        let flag = if a.server == Server::Nginx {
-            "--nginx"
-        } else {
-            "--apache"
-        };
         steps.push(Step {
             description: "Obtain Let's Encrypt certificate".into(),
             icon: "🔒",
             program: "certbot".into(),
-            args: vec![flag.into(), "-d".into(), fqn.clone()],
+            args: vec!["--nginx".into(), "-d".into(), fqn.clone()],
             stdin: None,
         });
     }
@@ -148,43 +125,23 @@ pub fn build_steps_with_cf(
     }
 
     // Finish: validate and restart the web server so everything is live.
-    match a.server {
-        Server::Nginx => {
-            steps.push(Step {
-                description: "Test nginx configuration".into(),
-                icon: "🧪",
-                program: "nginx".into(),
-                args: vec!["-t".into()],
-                stdin: None,
-            });
-            steps.push(Step {
-                description: "Restart nginx".into(),
-                icon: "🔄",
-                program: "service".into(),
-                args: vec!["nginx".into(), "restart".into()],
-                stdin: None,
-            });
-        }
-        Server::Apache => {
-            steps.push(Step {
-                description: "Test apache configuration".into(),
-                icon: "🧪",
-                program: "apachectl".into(),
-                args: vec!["configtest".into()],
-                stdin: None,
-            });
-            steps.push(Step {
-                description: "Restart apache".into(),
-                icon: "🔄",
-                program: "service".into(),
-                args: vec!["apache2".into(), "restart".into()],
-                stdin: None,
-            });
-        }
-    }
+    steps.push(Step {
+        description: "Test nginx configuration".into(),
+        icon: "🧪",
+        program: "nginx".into(),
+        args: vec!["-t".into()],
+        stdin: None,
+    });
+    steps.push(Step {
+        description: "Restart nginx".into(),
+        icon: "🔄",
+        program: "service".into(),
+        args: vec!["nginx".into(), "restart".into()],
+        stdin: None,
+    });
 
-    // Wrap every step in sudo (we run as a normal user); cloudflare and
-    // runuser steps are network/root-only and take explicit credentials.
+    // Wrap every step in sudo (we run as a normal user); runuser steps are
+    // root-only and take explicit credentials.
     for step in &mut steps {
         if step.program != "runuser" && step.program != "sh" {
             let mut args = std::mem::take(&mut step.args);
@@ -195,35 +152,6 @@ pub fn build_steps_with_cf(
     }
 
     steps
-}
-
-/// Create the proxied A record `<fqn> -> CLOUDFLARE_DEFAULT_IP` via the
-/// Cloudflare API using curl. One sh -c script: resolve the zone id for the
-/// bare domain, then POST the DNS record. Idempotent-ish: an existing record
-/// of the same name/type makes the API return an error we tolerate.
-fn cloudflare_step(a: &Answers, fqn: &str, cf: &Cloudflare) -> Step {
-    let token = &cf.api_token;
-    let zone_domain = &a.domain;
-    let ip = &cf.default_ip;
-    // Extract the first zone id from the JSON list response without jq.
-    let script = format!(
-        r#"zone=$(curl -sf -G 'https://api.cloudflare.com/client/v4/zones' \
-  --data-urlencode 'name={zone_domain}' \
-  -H 'Authorization: Bearer {token}' \
-  | grep -oE '"id":"[a-f0-9]{{32}}"' | head -1 | cut -d'"' -f4) &&
-curl -sf -X POST "https://api.cloudflare.com/client/v4/zones/$zone/dns_records" \
-  -H 'Authorization: Bearer {token}' \
-  -H 'Content-Type: application/json' \
-  --data '{{"type":"A","name":"{fqn}","content":"{ip}","ttl":1,"proxied":true}}' \
-  >/dev/null"#
-    );
-    Step {
-        description: format!("Create Cloudflare A record {fqn} -> {ip} (proxied)"),
-        icon: "☁️",
-        program: "sh".into(),
-        args: vec!["-c".into(), script],
-        stdin: None,
-    }
 }
 
 fn nginx_steps(a: &Answers, fqn: &str) -> Vec<Step> {
@@ -356,36 +284,6 @@ fn nginx_steps(a: &Answers, fqn: &str) -> Vec<Step> {
     }
 
     steps
-}
-
-fn apache_steps(a: &Answers, fqn: &str) -> Vec<Step> {
-    let dir = a.dir();
-    let mut conf = String::new();
-    conf.push_str("<VirtualHost *:80>\n");
-    conf.push_str(&format!("    ServerAdmin {}\n", a.email));
-    conf.push_str(&format!("    ServerName {fqn}\n"));
-    if a.is_implicit_www() {
-        conf.push_str(&format!("    ServerAlias www.{fqn}\n"));
-    }
-    conf.push_str(&format!("    DocumentRoot /var/www/{dir}\n"));
-    conf.push_str("</VirtualHost>\n");
-
-    vec![
-        Step {
-            description: "Write apache vhost config".into(),
-            icon: "⚙️",
-            program: "tee".into(),
-            args: vec![format!("/etc/apache2/sites-available/{fqn}.conf")],
-            stdin: Some(conf),
-        },
-        Step {
-            description: "Enable site".into(),
-            icon: "🔗",
-            program: "a2ensite".into(),
-            args: vec![format!("{fqn}.conf")],
-            stdin: None,
-        },
-    ]
 }
 
 pub fn env_snippet(a: &Answers, password: &str) -> Option<String> {

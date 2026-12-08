@@ -1,6 +1,5 @@
 use anyhow::{Result, bail};
 use inquire::{Confirm, Select, Text};
-use ngaw_domain::cloudflare::Cloudflare;
 use ngaw_domain::config::{self, Answers, Server};
 use ngaw_domain::ui;
 use ngaw_domain::{execute, generate, password};
@@ -17,18 +16,6 @@ fn main() -> Result<()> {
         "domain provisioning, interactive".dimmed()
     );
 
-    // Cloudflare DNS setup is optional; without credentials the A-record
-    // step is skipped with a notice.
-    let cf = Cloudflare::from_env().map_err(|e| {
-        println!("{} {}", ui::ICON_INFO, e.yellow());
-        println!(
-            "{}",
-            ui::info("The Cloudflare A record step will be skipped.")
-        );
-        e
-    })
-    .ok();
-
     let answers = match positional.as_slice() {
         [] => prompt()?,
         [domain] => from_args(domain, None)?,
@@ -40,7 +27,7 @@ fn main() -> Result<()> {
     } else {
         String::new()
     };
-    let steps = generate::build_steps_with_cf(&answers, &db_password, cf);
+    let steps = generate::build_steps(&answers, &db_password);
 
     print_summary(&answers);
     if !execute_now {
@@ -124,7 +111,7 @@ fn print_followups(a: &Answers) {
     }
 }
 
-/// Non-interactive mode: `ngaw-domain sub.domain.tld [username]`.
+/// Non-interactive mode: `homelab-domain sub.domain.tld [username]`.
 /// A 2+ label argument is `sub.domain.tld`; a single-label TLD-only value is
 /// invalid. Everything else falls back to defaults (matching prompt defaults).
 fn from_args(domain: &str, user: Option<&str>) -> Result<Answers> {
@@ -171,10 +158,8 @@ fn print_summary(a: &Answers) {
             "Server",
             if a.docker {
                 "nginx (docker)"
-            } else if a.server == Server::Nginx {
-                "nginx"
             } else {
-                "apache"
+                "nginx"
             }
         )
     );
@@ -224,9 +209,8 @@ fn print_summary(a: &Answers) {
 }
 
 fn whoami_default() -> String {
-    std::env::var("SUDO_USER")
-        .or_else(|_| std::env::var("USER"))
-        .unwrap_or_else(|_| "www-data".into())
+    // Homelab default: containers run as the `docker` user on the server.
+    "docker".into()
 }
 
 fn prompt() -> Result<Answers> {
@@ -247,13 +231,12 @@ fn prompt() -> Result<Answers> {
         .prompt()?;
     let subdomain = subdomain.trim().to_string();
 
-    let server = Select::new("Server", vec!["apache", "nginx", "nginx docker"])
-        .with_starting_cursor(1)
+    let server = Select::new("Server", vec!["nginx", "nginx docker"])
+        .with_starting_cursor(0)
         .prompt()?;
     let (server, docker) = match server {
         "nginx docker" => (Server::Nginx, true),
-        "nginx" => (Server::Nginx, false),
-        _ => (Server::Apache, false),
+        _ => (Server::Nginx, false),
     };
 
     let (mut public, mut letsencrypt) = (false, false);

@@ -3,7 +3,6 @@ use inquire::validator::{ErrorMessage, Validation};
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Server {
     Nginx,
-    Apache,
 }
 
 #[derive(Debug)]
