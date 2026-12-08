@@ -300,11 +300,8 @@ fn prompt(web_root: Option<String>) -> Result<Answers> {
         .with_default(whoami_default().as_str())
         .prompt()?;
 
-    let domain = Text::new("Domain")
-        .with_placeholder("example.com")
-        .with_validator(|v: &str| Ok(config::validate_domain(v.trim())))
-        .prompt()?;
-    let domain = domain.trim().to_lowercase();
+    // Homelab default: domains always live under home.arpa (RFC 8375), never prompted.
+    let domain = "home.arpa".to_string();
 
     let subdomain = Text::new("Subdomain")
         .with_placeholder("www (optional)")
