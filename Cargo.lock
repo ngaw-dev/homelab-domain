@@ -95,6 +95,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "homelab-domain"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "inquire",
+ "owo-colors",
+ "rand",
+]
+
+[[package]]
 name = "inquire"
 version = "0.7.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -150,16 +160,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "47b6b097ecb1cbfed438542d16e84fd7ad9b0c76c8a65b7f9039212a3d14dc7f"
 dependencies = [
  "unicode-segmentation",
-]
-
-[[package]]
-name = "ngaw-domain"
-version = "0.2.0"
-dependencies = [
- "anyhow",
- "inquire",
- "owo-colors",
- "rand",
 ]
 
 [[package]]

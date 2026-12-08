@@ -1,12 +1,11 @@
 [package]
-name = "ngaw-domain"
-version = "0.2.0"
+name = "homelab-domain"
+version = "0.1.0"
 edition = "2024"
-description = "Interactive CLI that sets up web server vhosts, databases and SSL for a domain"
+description = "Interactive CLI that sets up nginx vhosts, databases and SSL for a domain on a homelab server"
 license = "MIT"
-repository = "https://github.com/ngaw-dev/domain-map"
 categories = ["command-line-utilities"]
-keywords = ["nginx", "apache", "server", "devops"]
+keywords = ["nginx", "server", "devops", "homelab"]
 
 [dependencies]
 anyhow = "1"

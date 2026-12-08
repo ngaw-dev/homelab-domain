@@ -1,8 +1,8 @@
 use anyhow::{Result, bail};
+use homelab_domain::config::{self, Answers, Server};
+use homelab_domain::ui;
+use homelab_domain::{execute, generate, password};
 use inquire::{Confirm, Select, Text};
-use ngaw_domain::config::{self, Answers, Server};
-use ngaw_domain::ui;
-use ngaw_domain::{execute, generate, password};
 use owo_colors::OwoColorize;
 
 fn main() -> Result<()> {
@@ -154,14 +154,7 @@ fn print_summary(a: &Answers) {
     println!("{}", ui::label_value("Domain", &a.fqn()));
     println!(
         "{}",
-        ui::label_value(
-            "Server",
-            if a.docker {
-                "nginx (docker)"
-            } else {
-                "nginx"
-            }
-        )
+        ui::label_value("Server", if a.docker { "nginx (docker)" } else { "nginx" })
     );
     let docroot = if a.docker {
         "— (docker proxy)".to_string()

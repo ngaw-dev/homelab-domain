@@ -1,4 +1,4 @@
-use ngaw_domain::config::{Answers, Server};
+use homelab_domain::config::{Answers, Server};
 
 fn answers() -> Answers {
     Answers {
@@ -76,11 +76,11 @@ fn db_identifiers_replace_dots_and_dashes() {
 #[test]
 fn validate_domain_accepts_valid() {
     assert!(
-        ngaw_domain::config::validate_domain("example.com")
+        homelab_domain::config::validate_domain("example.com")
             == inquire::validator::Validation::Valid
     );
     assert!(
-        ngaw_domain::config::validate_domain("sub.example.co.nz")
+        homelab_domain::config::validate_domain("sub.example.co.nz")
             == inquire::validator::Validation::Valid
     );
 }
@@ -88,26 +88,26 @@ fn validate_domain_accepts_valid() {
 #[test]
 fn validate_domain_rejects_invalid() {
     assert_ne!(
-        ngaw_domain::config::validate_domain("example"),
+        homelab_domain::config::validate_domain("example"),
         inquire::validator::Validation::Valid
     );
     assert_ne!(
-        ngaw_domain::config::validate_domain("exa mple.com"),
+        homelab_domain::config::validate_domain("exa mple.com"),
         inquire::validator::Validation::Valid
     );
     assert_ne!(
-        ngaw_domain::config::validate_domain("-bad.com"),
+        homelab_domain::config::validate_domain("-bad.com"),
         inquire::validator::Validation::Valid
     );
     assert_ne!(
-        ngaw_domain::config::validate_domain(""),
+        homelab_domain::config::validate_domain(""),
         inquire::validator::Validation::Valid
     );
 }
 
 #[test]
 fn nginx_conf_contains_expected_blocks() {
-    let steps = ngaw_domain::generate::build_steps(&answers(), "pw");
+    let steps = homelab_domain::generate::build_steps(&answers(), "pw");
     let conf_step = steps
         .iter()
         .find(|s| {
@@ -129,7 +129,7 @@ fn nginx_conf_contains_expected_blocks() {
 #[test]
 fn nginx_docker_conf_proxies_to_host_port() {
     let a = docker_answers();
-    let steps = ngaw_domain::generate::build_steps(&a, "pw");
+    let steps = homelab_domain::generate::build_steps(&a, "pw");
     let conf = steps
         .iter()
         .find(|s| {
@@ -158,7 +158,7 @@ fn nginx_docker_conf_proxies_to_host_port() {
 
 #[test]
 fn docker_mode_skips_docroot_and_db_steps() {
-    let steps = ngaw_domain::generate::build_steps(&docker_answers(), "pw");
+    let steps = homelab_domain::generate::build_steps(&docker_answers(), "pw");
     assert!(!steps.iter().any(|s| s.program == "mkdir"));
     assert!(!steps.iter().any(|s| s.program == "chown"));
     assert!(
@@ -172,7 +172,7 @@ fn docker_mode_skips_docroot_and_db_steps() {
 
 #[test]
 fn mysql_step_uses_shared_password() {
-    let steps = ngaw_domain::generate::build_steps(&answers(), "S3cret!pw");
+    let steps = homelab_domain::generate::build_steps(&answers(), "S3cret!pw");
     let sql = steps
         .iter()
         .find(|s| s.args.iter().any(|a| a.ends_with("mysql-example.com.sql")))
@@ -187,14 +187,14 @@ fn mysql_step_uses_shared_password() {
 #[test]
 fn env_snippet_matches_db_choice() {
     let a = answers();
-    let env = ngaw_domain::generate::env_snippet(&a, "pw").unwrap();
+    let env = homelab_domain::generate::env_snippet(&a, "pw").unwrap();
     assert!(env.contains("DB_CONNECTION=\"mysql\""));
     assert!(env.contains("DB_PORT=\"3306\""));
 
     let mut pg = a;
     pg.db_mysql = false;
     pg.db_pgsql = true;
-    let env = ngaw_domain::generate::env_snippet(&pg, "pw").unwrap();
+    let env = homelab_domain::generate::env_snippet(&pg, "pw").unwrap();
     assert!(env.contains("DB_CONNECTION=\"pgsql\""));
     assert!(env.contains("DB_PORT=\"5432\""));
 }
@@ -203,13 +203,13 @@ fn env_snippet_matches_db_choice() {
 fn env_snippet_none_without_db() {
     let mut a = answers();
     a.db_mysql = false;
-    assert!(ngaw_domain::generate::env_snippet(&a, "pw").is_none());
+    assert!(homelab_domain::generate::env_snippet(&a, "pw").is_none());
 }
 
 #[test]
 fn password_shape_matches_php_generator() {
     for _ in 0..100 {
-        let pw = ngaw_domain::password::random_password();
+        let pw = homelab_domain::password::random_password();
         assert_eq!(pw.len(), 16);
         assert!(pw.chars().next().unwrap().is_ascii_alphabetic());
         assert!(pw.chars().filter(|c| c.is_ascii_digit()).count() >= 2);
@@ -219,13 +219,15 @@ fn password_shape_matches_php_generator() {
 
 #[test]
 fn no_fluentbit_steps_are_generated() {
-    let steps = ngaw_domain::generate::build_steps(&answers(), "pw");
+    let steps = homelab_domain::generate::build_steps(&answers(), "pw");
     assert!(!steps.iter().any(|s| {
         s.args
             .iter()
             .any(|arg| arg == "/etc/fluent-bit/fluent-bit.conf")
     }));
-    assert!(!steps
-        .iter()
-        .any(|s| s.description.contains("Restart Fluent Bit")));
+    assert!(
+        !steps
+            .iter()
+            .any(|s| s.description.contains("Restart Fluent Bit"))
+    );
 }
