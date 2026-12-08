@@ -102,7 +102,7 @@ fn expand_tilde(path: &str) -> String {
         .strip_prefix("~/")
         .filter(|_| std::env::var_os("HOME").is_some())
     {
-        return format!("{}/{rest}", std::env::var("HOME").unwrap().to_string_lossy());
+        return format!("{}/{rest}", std::env::var("HOME").unwrap());
     }
     path.to_string()
 }
