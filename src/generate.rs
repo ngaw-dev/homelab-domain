@@ -1,14 +1,4 @@
-use rand::RngCore;
-use rand::rng;
-
 use crate::config::Answers;
-
-/// Long-lived local root CA. Created once and reused so browsers only have to
-/// trust it a single time; site certs are signed by it instead of self-signed.
-const CA_CERT: &str = "/etc/ssl/certs/homelab-root-ca.crt";
-const CA_KEY: &str = "/etc/ssl/private/homelab-root-ca.key";
-const CA_SUBJECT: &str =
-    "/C=NZ/ST=Wellington/L=NGAW/O=NGAW/OU=Homelab/CN=homelab-root-ca/emailAddress=hello@ngaw.xyz";
 
 /// One shell command to run, with an optional stdin payload (heredoc body).
 #[derive(Debug)]
@@ -47,25 +37,6 @@ pub fn build_steps(a: &Answers, db_password: &str) -> Vec<Step> {
 
     // Vhost config + enable site.
     steps.extend(nginx_steps(a, &fqn));
-
-    // Drop the CA cert next to the other generated files so it can be copied
-    // to phones/laptops that need to trust it.
-    if a.nginx_https {
-        let ca_copy = format!("{}/homelab-root-ca.crt", a.web_root.trim_end_matches('/'));
-        steps.push(Step {
-            description: format!("Save local CA cert to {ca_copy}"),
-            icon: "📜",
-            program: "install".into(),
-            args: vec![
-                "-D".into(),
-                "-m".into(),
-                "644".into(),
-                CA_CERT.into(),
-                ca_copy,
-            ],
-            stdin: None,
-        });
-    }
 
     // Permissions (docker proxies serve no local files).
     // shortcut: group fixed to amolw, no www-data needed for a homelab
@@ -195,9 +166,9 @@ fn nginx_steps(a: &Answers, fqn: &str) -> Vec<Step> {
     }
     conf.push_str(&format!("    server_name {server_names};\n\n"));
     if a.nginx_https {
-        conf.push_str(&format!("    ssl_certificate /etc/ssl/certs/{fqn}.crt;\n"));
+        conf.push_str(&format!("    ssl_certificate /etc/ssl/certs/amolw.fyi.crt;\n"));
         conf.push_str(&format!(
-            "    ssl_certificate_key /etc/ssl/private/{fqn}.key;\n\n"
+            "    ssl_certificate_key /etc/ssl/private/amolw.fyi.key;\n\n"
         ));
     }
     if a.docker {
@@ -249,7 +220,7 @@ fn nginx_steps(a: &Answers, fqn: &str) -> Vec<Step> {
     }
     conf.push_str("}\n");
 
-    let mut steps = vec![
+    let steps = vec![
         Step {
             description: "Write nginx vhost config".into(),
             icon: "⚙️",
@@ -269,125 +240,6 @@ fn nginx_steps(a: &Answers, fqn: &str) -> Vec<Step> {
             stdin: None,
         },
     ];
-
-    if a.nginx_https {
-        // Browsers ignore CN and require a subjectAltName (Chrome since 58),
-        // so a CN-only cert fails with a name-mismatch error even when trusted.
-        let san = if a.is_implicit_www() {
-            format!("DNS:{fqn},DNS:www.{fqn}")
-        } else {
-            format!("DNS:{fqn}")
-        };
-
-        // Reuse the CA forever so a browser trust decision survives re-runs.
-        steps.push(Step {
-            description: "Ensure local root CA".into(),
-            icon: "🏛️",
-            program: "sudo".into(),
-            args: vec![
-                "sh".into(),
-                "-c".into(),
-                format!(
-                    "set -e\n\
-                     if [ ! -s {CA_KEY} ] || [ ! -s {CA_CERT} ]; then\n\
-                       umask 077\n\
-                       openssl req -x509 -nodes -newkey rsa:2048 -days 3650 \\\n\
-                         -keyout {CA_KEY} -out {CA_CERT} \\\n\
-                         -subj '{CA_SUBJECT}' \\\n\
-                         -addext 'basicConstraints=critical,CA:TRUE' \\\n\
-                         -addext 'keyUsage=critical,keyCertSign,cRLSign' \\\n\
-                         -addext 'subjectKeyIdentifier=hash'\n\
-                     fi\n\
-                     chmod 600 {CA_KEY}\n\
-                     chmod 644 {CA_CERT}"
-                ),
-            ],
-            stdin: None,
-        });
-
-        // Random positive serial: `openssl req -x509` has no -CAcreateserial,
-        // and reusing a serial across sites breaks verification.
-        let serial = format!("0x{:016x}", rng().next_u64() | 1);
-        steps.push(Step {
-            description: format!("Generate certificate for {fqn} signed by local CA"),
-            icon: "🔑",
-            program: "openssl".into(),
-            args: vec![
-                "req".into(),
-                "-x509".into(),
-                "-nodes".into(),
-                "-days".into(),
-                "825".into(),
-                "-newkey".into(),
-                "rsa:2048".into(),
-                "-keyout".into(),
-                format!("/etc/ssl/private/{fqn}.key"),
-                "-out".into(),
-                format!("/etc/ssl/certs/{fqn}.crt"),
-                "-CA".into(),
-                CA_CERT.into(),
-                "-CAkey".into(),
-                CA_KEY.into(),
-                "-set_serial".into(),
-                serial,
-                "-subj".into(),
-                format!(
-                    "/C=NZ/ST=Wellington/L=NGAW/O=NGAW/OU=Unit/CN={fqn}/emailAddress=hello@ngaw.xyz"
-                ),
-                "-addext".into(),
-                format!("subjectAltName={san}"),
-                "-addext".into(),
-                "basicConstraints=critical,CA:FALSE".into(),
-                "-addext".into(),
-                "keyUsage=critical,digitalSignature,keyEncipherment".into(),
-                "-addext".into(),
-                "extendedKeyUsage=serverAuth".into(),
-            ],
-            stdin: None,
-        });
-
-        // Make the CA trusted by the OS (curl, and browsers that follow the
-        // system store). Debian/Ubuntu and RHEL families covered.
-        steps.push(Step {
-            description: "Install local CA into system trust store".into(),
-            icon: "🛡️",
-            program: "sudo".into(),
-            args: vec![
-                "sh".into(),
-                "-c".into(),
-                format!(
-                    "set -e\n\
-                     if [ -d /usr/local/share/ca-certificates ]; then\n\
-                       install -m 644 {CA_CERT} /usr/local/share/ca-certificates/homelab-root-ca.crt\n\
-                       if command -v update-ca-certificates >/dev/null; then update-ca-certificates; fi\n\
-                     elif [ -d /etc/pki/ca-trust/source/anchors ]; then\n\
-                       install -m 644 {CA_CERT} /etc/pki/ca-trust/source/anchors/homelab-root-ca.crt\n\
-                       if command -v update-ca-trust >/dev/null; then update-ca-trust; fi\n\
-                     fi"
-                ),
-            ],
-            stdin: None,
-        });
-
-        // Best-effort: Chrome/Chromium/Brave on Linux use a per-user NSS DB.
-        // Runs as the invoking user (no sudo); no-op when certutil is absent.
-        steps.push(Step {
-            description: "Trust local CA in Chrome/Brave (if certutil is installed)".into(),
-            icon: "🌐",
-            program: "sh".into(),
-            args: vec![
-                "-c".into(),
-                format!(
-                    "if ! command -v certutil >/dev/null 2>&1; then exit 0; fi\n\
-                     db=\"$HOME/.pki/nssdb\"\n\
-                     mkdir -p \"$db\"\n\
-                     [ -f \"$db/cert9.db\" ] || certutil -d \"sql:$db\" -N --empty-password\n\
-                     certutil -d \"sql:$db\" -A -t 'C,,' -n 'homelab local CA' -i {CA_CERT}"
-                ),
-            ],
-            stdin: None,
-        });
-    }
 
     steps
 }

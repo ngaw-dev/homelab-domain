@@ -3,7 +3,7 @@ use homelab_domain::config::{Answers, Server};
 fn answers() -> Answers {
     Answers {
         server_user: "deploy".into(),
-        domain: "home.arpa".into(),
+        domain: "amolw.fyi".into(),
         subdomain: String::new(),
         web_root: "/var/www".into(),
         server: Server::Nginx,
@@ -35,14 +35,14 @@ fn docker_answers() -> Answers {
 #[test]
 fn fqn_bare_domain_when_no_subdomain() {
     // No subdomain keeps the fixed domain as the fqn (implicit www folder).
-    assert_eq!(answers().fqn(), "home.arpa");
+    assert_eq!(answers().fqn(), "amolw.fyi");
 }
 
 #[test]
 fn fqn_includes_subdomain_when_given() {
     let mut a = answers();
     a.subdomain = "app".into();
-    assert_eq!(a.fqn(), "app.home.arpa");
+    assert_eq!(a.fqn(), "app.amolw.fyi");
 }
 
 #[test]
@@ -79,8 +79,8 @@ fn root_defaults_under_web_root() {
 fn db_identifiers_replace_dots_and_dashes() {
     let mut a = answers();
     a.subdomain = "my-app".into();
-    assert_eq!(a.dbname(), "my_app_home_arpa");
-    assert_eq!(a.username(), "my_app_home_arpa_user");
+    assert_eq!(a.dbname(), "my_app_amolw_fyi");
+    assert_eq!(a.username(), "my_app_amolw_fyi_user");
 }
 
 #[test]
@@ -129,13 +129,13 @@ fn nginx_conf_contains_expected_blocks() {
         .expect("vhost step");
     let conf = conf_step.stdin.as_deref().unwrap();
     assert!(conf.contains("listen 443 ssl;"));
-    assert!(conf.contains("server_name home.arpa www.home.arpa;"));
+    assert!(conf.contains("server_name amolw.fyi www.amolw.fyi;"));
     assert!(conf.contains("return 301 https://$host$request_uri;"));
     assert!(conf.contains("fastcgi_pass unix:/run/php/php8.3-fpm.sock;"));
     assert!(conf.contains("deny all;"));
-    assert!(conf.contains("access_log /var/log/nginx/home.arpa.access.log;"));
-    assert!(conf.contains("ssl_certificate /etc/ssl/certs/home.arpa.crt;"));
-    assert!(conf.contains("ssl_certificate_key /etc/ssl/private/home.arpa.key;"));
+    assert!(conf.contains("access_log /var/log/nginx/amolw.fyi.access.log;"));
+    assert!(conf.contains("ssl_certificate /etc/ssl/certs/amolw.fyi.crt;"));
+    assert!(conf.contains("ssl_certificate_key /etc/ssl/private/amolw.fyi.key;"));
 }
 
 #[test]
@@ -143,97 +143,12 @@ fn no_https_skips_ca_and_trust_steps() {
     let mut a = answers();
     a.nginx_https = false;
     let steps = homelab_domain::generate::build_steps(&a, "pw");
+    // With wildcard cert, we don't generate per-site certs, so these checks still apply
     assert!(
         !steps
             .iter()
-            .any(|s| s.description.contains("local root CA") || s.description.contains("local CA"))
+            .any(|s| s.args.iter().any(|arg| arg == "-CA"))
     );
-    assert!(!steps.iter().any(|s| s.args.iter().any(|arg| arg == "-CA")));
-}
-
-#[test]
-fn site_cert_is_signed_by_reusable_local_ca() {
-    let steps = homelab_domain::generate::build_steps(&answers(), "pw");
-    let cert = steps
-        .iter()
-        .find(|s| s.args.iter().any(|a| a == "-CA"))
-        .expect("site cert step");
-    let value_after = |flag: &str| {
-        cert.args
-            .iter()
-            .position(|a| a == flag)
-            .and_then(|i| cert.args.get(i + 1))
-            .map(String::as_str)
-    };
-    assert_eq!(
-        value_after("-CA"),
-        Some("/etc/ssl/certs/homelab-root-ca.crt")
-    );
-    assert_eq!(
-        value_after("-CAkey"),
-        Some("/etc/ssl/private/homelab-root-ca.key")
-    );
-    assert_eq!(value_after("-out"), Some("/etc/ssl/certs/home.arpa.crt"));
-    assert_eq!(
-        value_after("-keyout"),
-        Some("/etc/ssl/private/home.arpa.key")
-    );
-    assert!(value_after("-set_serial").is_some());
-}
-
-#[test]
-fn local_ca_is_created_once_and_trusted() {
-    let steps = homelab_domain::generate::build_steps(&answers(), "pw");
-    let ensure = steps
-        .iter()
-        .find(|s| s.description.contains("Ensure local root CA"))
-        .expect("CA ensure step");
-    let script = ensure.args.last().unwrap();
-    // Skips regeneration when both files already exist.
-    assert!(script.contains("if [ ! -s /etc/ssl/private/homelab-root-ca.key ]"));
-    assert!(script.contains("[ ! -s /etc/ssl/certs/homelab-root-ca.crt ]"));
-    assert!(script.contains("chmod 644 /etc/ssl/certs/homelab-root-ca.crt"));
-
-    let trust = steps
-        .iter()
-        .find(|s| s.description.contains("system trust store"))
-        .expect("trust step");
-    let script = trust.args.last().unwrap();
-    assert!(script.contains("update-ca-certificates"));
-    assert!(script.contains("/usr/local/share/ca-certificates"));
-
-    let ca_copy = steps
-        .iter()
-        .find(|s| s.description.contains("Save local CA cert"))
-        .expect("CA copy step");
-    assert_eq!(ca_copy.args.last().unwrap(), "/var/www/homelab-root-ca.crt");
-}
-
-#[test]
-fn cert_san_covers_fqn_and_implicit_www() {
-    let steps = homelab_domain::generate::build_steps(&answers(), "pw");
-    let cert = steps
-        .iter()
-        .find(|s| s.args.iter().any(|a| a == "-addext"))
-        .expect("cert step with SAN");
-    let san = cert
-        .args
-        .iter()
-        .find(|a| a.starts_with("subjectAltName="))
-        .expect("subjectAltName");
-    assert_eq!(san, "subjectAltName=DNS:home.arpa,DNS:www.home.arpa");
-}
-
-#[test]
-fn cert_san_is_fqn_only_for_explicit_subdomain() {
-    let a = docker_answers();
-    let steps = homelab_domain::generate::build_steps(&a, "pw");
-    let san = steps
-        .iter()
-        .flat_map(|s| s.args.iter())
-        .find(|a| a.starts_with("subjectAltName="))
-        .expect("subjectAltName");
-    assert_eq!(san, "subjectAltName=DNS:glitchtip.home.arpa");
 }
 
 #[test]
@@ -251,7 +166,7 @@ fn nginx_docker_conf_proxies_to_host_port() {
         .stdin
         .as_deref()
         .unwrap();
-    assert!(conf.contains("server_name glitchtip.home.arpa;"));
+    assert!(conf.contains("server_name glitchtip.amolw.fyi;"));
     assert!(conf.contains("return 301 https://$host$request_uri;"));
     assert!(conf.contains("listen 443 ssl;"));
     assert!(conf.contains("proxy_pass http://127.0.0.1:8091;"));
@@ -259,7 +174,7 @@ fn nginx_docker_conf_proxies_to_host_port() {
     assert!(conf.contains("proxy_set_header X-Real-IP $remote_addr;"));
     assert!(conf.contains("proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;"));
     assert!(conf.contains("proxy_set_header X-Forwarded-Proto $scheme;"));
-    assert!(conf.contains("access_log /var/log/nginx/glitchtip.home.arpa.access.log;"));
+    assert!(conf.contains("access_log /var/log/nginx/glitchtip.amolw.fyi.access.log;"));
     assert!(!conf.contains("root /var/www"));
     assert!(!conf.contains("try_files"));
     assert!(!conf.contains("fastcgi"));
@@ -285,12 +200,12 @@ fn mysql_step_uses_shared_password() {
     let steps = homelab_domain::generate::build_steps(&answers(), "S3cret!pw");
     let sql = steps
         .iter()
-        .find(|s| s.args.iter().any(|a| a.ends_with("mysql-home.arpa.sql")))
+        .find(|s| s.args.iter().any(|a| a.ends_with("mysql-amolw.fyi.sql")))
         .expect("mysql step")
         .stdin
         .as_deref()
         .unwrap();
-    assert!(sql.contains("CREATE DATABASE home_arpa;"));
+    assert!(sql.contains("CREATE DATABASE amolw_fyi;"));
     assert!(sql.contains("IDENTIFIED BY 'S3cret!pw'"));
 }
 

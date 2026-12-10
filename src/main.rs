@@ -206,7 +206,7 @@ fn print_followups(a: &Answers) {
 }
 
 /// Non-interactive mode: `homelab-domain <subdomain> [username]`.
-/// Domain is always home.arpa; the argument is the site/subdomain name.
+/// Domain is always amolw.fyi; the argument is the site/subdomain name.
 /// Everything else falls back to defaults (matching prompt defaults).
 fn from_args(
     subdomain: &str,
@@ -218,7 +218,7 @@ fn from_args(
 
     Ok(Answers {
         server_user: user.map(str::to_string).unwrap_or_else(whoami_default),
-        domain: "home.arpa".to_string(),
+        domain: domain_default(),
         subdomain,
         web_root: web_root.unwrap_or_else(web_root_default),
         server: Server::Nginx,
@@ -282,13 +282,18 @@ fn whoami_default() -> String {
     "amolw".into()
 }
 
+fn domain_default() -> String {
+    // Homelab default: use amolw.fyi as the domain.
+    "amolw.fyi".to_string()
+}
+
 fn prompt(web_root: Option<String>) -> Result<Answers> {
     let server_user = Text::new("Server username (for file ownership)")
         .with_default(whoami_default().as_str())
         .prompt()?;
 
-    // Homelab default: domains always live under home.arpa (RFC 8375), never prompted.
-    let domain = "home.arpa".to_string();
+    // Homelab default: domains always live under amolw.fyi, never prompted.
+    let domain = domain_default();
 
     let subdomain = Text::new("Subdomain")
         .with_placeholder("www (optional)")
